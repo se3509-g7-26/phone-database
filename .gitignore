@@ -21,3 +21,5 @@ docs/m3/entity-field-profile.csv
 docs/m3/entity-measurements.csv
 docs/m3/phone-text.csv
 docs/m3/profile.json
+data/pipeline.lock
+data/*.lock

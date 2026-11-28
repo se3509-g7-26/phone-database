@@ -1,15 +1,18 @@
 """M3 data-quality expectations: WARN continues, STOP returns a failing status."""
 import argparse
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+import os
 from pathlib import Path
 import sys
 
 import clean_config as cfg
 from clean import numeric
-from db import DEFAULT_DB, connect
+from db import DEFAULT_DB, connect, parse_clock, utc_text
+from pipeline_policy import SOURCE_WINDOW, SOURCES, source_freshness
 
 
-def validate(database=DEFAULT_DB, *, verbose=True):
+def validate(database=DEFAULT_DB, *, verbose=True, run_time=None, rows_added=None,
+             typical=None, offline=False):
     con = connect(database, read_only=True)
     checks = []
 
@@ -57,21 +60,35 @@ def validate(database=DEFAULT_DB, *, verbose=True):
             if share > cfg.MISSING_WARN_SHARE:
                 shortages.append(field + '=' + format(share, '.1%'))
         threshold_label = format(cfg.MISSING_WARN_SHARE, '.0%')
-        result('numeric missing share per catalog field <=' + threshold_label, not shortages, ', '.join(shortages) or 'all below threshold', 'WARN')
+        result('numeric missing share per catalog field <=' + threshold_label, not shortages, ', '.join(shortages) or 'all below threshold', 'INFO')
         per_entity = con.execute("SELECT COUNT(*) FROM phone p WHERE "
                                 "(SELECT COUNT(DISTINCT s.source_field) FROM specification_current s WHERE s.phone_key=p.phone_key AND s.number IS NOT NULL)<?",
                                 ((1 - cfg.MISSING_WARN_SHARE) * len(cfg.NUMERIC_FIELDS),)).fetchone()[0]
-        result('numeric missing share per entity <=' + threshold_label, per_entity == 0, str(per_entity) + ' models exceed threshold', 'WARN')
+        result('numeric missing share per entity <=' + threshold_label, per_entity == 0, str(per_entity) + ' models exceed threshold', 'INFO')
         newest = con.execute('SELECT MAX(retrieved_at) FROM phone').fetchone()[0]
-        cutoff = (datetime.fromisoformat(newest.replace('Z', '+00:00')) - timedelta(days=cfg.COVERAGE_DAYS)).isoformat(timespec='microseconds').replace('+00:00', 'Z') if newest else ''
+        cutoff = utc_text(parse_clock(newest) - timedelta(days=cfg.COVERAGE_DAYS)) if newest else ''
         stale = con.execute('SELECT COUNT(*) FROM (SELECT resolved_phone_key,MAX(retrieved_at) AS last_seen FROM phone_resolved GROUP BY resolved_phone_key) WHERE last_seen<?', (cutoff,)).fetchone()[0]
-        result('resolved entities covered in latest snapshot window', stale == 0, str(stale) + ' outside ' + str(cfg.COVERAGE_DAYS) + ' days; anchor=' + str(newest), 'WARN')
+        result('resolved entities covered in latest snapshot window', stale == 0, str(stale) + ' outside ' + str(cfg.COVERAGE_DAYS) + ' days; anchor=' + str(newest), 'INFO')
+        if run_time is not None:
+            # Retrievals made during this run legitimately follow its start.
+            # Use the run clock for the lower bound, and actual provenance for the data.
+            latest = source_freshness(con)
+            cutoff = utc_text(run_time - SOURCE_WINDOW)
+            lagging = [f"{source}={latest.get(source, 'missing')}" for source in SOURCES
+                       if latest.get(source, '') < cutoff]
+            result('source freshness from pipeline clock', not lagging,
+                   ', '.join(lagging) or f'all sources since {cutoff}', 'INFO' if offline else 'WARN')
+        if rows_added is not None:
+            abnormal = rows_added == 0 or (typical is not None and rows_added >= 10 * typical)
+            result('volume of newly loaded raw-response rows', not abnormal,
+                   f'added={rows_added}; rolling median={typical}',
+                   'INFO' if offline else 'WARN')
         ambiguous = con.execute("SELECT COUNT(*) FROM specification_current WHERE source_field='price' AND number_flag IN ('ambiguous','unparsed')").fetchone()[0]
-        result('price strings have one interpretable amount', ambiguous == 0, str(ambiguous) + ' unresolved current price cells', 'WARN')
+        result('price strings have one interpretable amount', ambiguous == 0, str(ambiguous) + ' unresolved current price cells', 'INFO')
         links = con.execute('SELECT COUNT(*) FROM (SELECT phone_key FROM phone_item_link GROUP BY phone_key HAVING COUNT(*)>1)').fetchone()[0]
-        result('model to Wikidata identity unambiguous', links == 0, str(links) + ' models have multiple QIDs; no automatic merge', 'WARN')
+        result('model to Wikidata identity unambiguous', links == 0, str(links) + ' models have multiple QIDs; no automatic merge', 'INFO')
         # M2 does not contain source-verified market/configuration/launch evidence.
-        result('launch MSRP evidence available', False, 'catalog prices only; no verified launch/configuration/market linkage', 'WARN')
+        result('launch MSRP evidence available', False, 'catalog prices only; no verified launch/configuration/market linkage', 'INFO')
     except Exception as exc:
         result('validation executable', False, str(exc))
     finally:
@@ -85,9 +102,15 @@ def validate(database=DEFAULT_DB, *, verbose=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--db', type=Path, default=DEFAULT_DB)
+    parser.add_argument('--run-time', type=parse_clock, default=os.environ.get('PHONE_PIPELINE_TIME'))
     args = parser.parse_args()
     try:
-        checks = validate(args.db)
+        rows = os.environ.get('PHONE_PIPELINE_ROWS_ADDED', '')
+        typical = os.environ.get('PHONE_PIPELINE_TYPICAL', '')
+        checks = validate(args.db, run_time=args.run_time or datetime.now(timezone.utc),
+                          rows_added=int(rows) if rows else None,
+                          typical=float(typical) if typical else None,
+                          offline=os.environ.get('PHONE_PIPELINE_OFFLINE') == '1')
         return int(any(level == 'STOP' for level, _, _ in checks))
     except Exception as exc:
         print('STOP  database accessible  ' + str(exc))

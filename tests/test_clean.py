@@ -214,7 +214,8 @@ class CleanTests(unittest.TestCase):
 
     def test_warnings_do_not_fail_cli(self):
         self.assertNotIn('STOP',[level for level,_,_ in validate(self.db,verbose=False)])
-        result = subprocess.run([sys.executable,str(ROOT/'src'/'validate.py'),'--db',str(self.db)],capture_output=True,text=True)
+        result = subprocess.run([sys.executable,str(ROOT/'src'/'validate.py'),'--db',str(self.db),
+                                 '--run-time','2099-01-01T00:00Z'],capture_output=True,text=True)
         self.assertEqual(0,result.returncode,result.stdout+result.stderr)
         self.assertIn('WARN',result.stdout)
 

@@ -328,7 +328,7 @@ def load(raw=ROOT / 'data' / 'raw', database=DEFAULT_DB, *, verbose=True):
     raw = Path(raw).resolve()
     files = inventory(raw)
     stats = Counter()
-    con = connect(database)
+    con = connect(database, create=True)
     try:
         before = counts(con)
         with closing(prefetched(files)) as bodies, con:
@@ -373,6 +373,7 @@ def load(raw=ROOT / 'data' / 'raw', database=DEFAULT_DB, *, verbose=True):
             for key, value in sorted(stats.items()):
                 if key.startswith('reason: '):
                     print(f'  {key}: {value}')
+            print(f"raw_files_added={after['raw_file'] - before['raw_file']}")
             print('foreign_key_check: OK\nSTATUS: COMPLETE')
         return stats
     finally:

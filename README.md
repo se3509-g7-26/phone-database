@@ -443,10 +443,24 @@ and after execution. Parameters, seeds, flag filters, coverage rules and the
 paired year-block bootstrap are recorded in the notebook. Verification,
 aggregate results and team review notes are in [docs/m4/](docs/m4/README.md).
 
+## Pipeline (M5)
+
+~~~sh
+python src/run_pipeline.py
+python src/run_pipeline.py --skip-ingest
+python src/monitor.py
+~~~
+
+The daily Windows schedule targets 02:10 Istanbul time, with an independent
+monitor at 11:10. The exported definitions and installer are in [ops/](ops/).
+The runner stops at the first failed step and logs its exit code in a separate
+SQLite database. The monitor reports missed runs, incomplete coverage and stale
+source data. See the [M5 runbook](docs/pipeline.md).
+
 ## Status
 
-M4 — exploratory analysis complete. Member review/attribution, M2/M3 feedback
-confirmation, individual commits, tagging and submission remain for the team.
+M5 — pipeline and schedule files prepared. Local execution and scheduled
+evidence are pending.
 
 ## Team
 

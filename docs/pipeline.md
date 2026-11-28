@@ -1,0 +1,90 @@
+# Pipeline — Cellphone Launch Prices and Specifications
+
+## Stages
+
+~~~mermaid
+flowchart LR
+    Sources[GSMArena, Wikidata, Wikipedia] --> Ingest
+    Ingest --> Raw[Landed responses and metadata]
+    Raw --> Load --> Store[SQLite source tables]
+    Store --> Clean --> Cleaned[SQLite cleaned layer]
+    Cleaned --> Validate
+    Runner --> Log[Separate SQLite run log]
+    Log --> Monitor
+    Cleaned --> Monitor
+    Ingest --> Inventory[Current entity inventory]
+    Inventory --> Monitor
+~~~
+
+| Stage | Input | Output and recovery |
+| --- | --- | --- |
+| `ingest.py` | Public sources and landed metadata | Immutable responses and retrieval metadata, plus a discovery inventory. Interrupted publication can finish on the next ingestion. |
+| `load.py` | Landed bodies and sidecars from all three sources | M2 source tables and quarantine in `data/phones.db`. Rebuild from the landed files. |
+| `clean.py` | M2 tables and versioned CSV mappings | M3 tables and views, rebuilt in one transaction from all available observations. |
+| `validate.py` | M2 and M3 tables, run clock and previous volume | STOP, WARN, INFO and PASS lines in the validation step record. A STOP yields a nonzero exit. |
+| `monitor.py` | Run log, main database and discovery inventory | Four independent checks. Both databases are opened read-only. |
+
+## Design
+
+**Ingestion and catch-up.** GSMArena has no modification cursor. Each daily run scans the current brand listings and paginated catalog. The complete listing is the discovery overlap, so a model still listed after a missed run can enter the queue regardless of age. Unseen or renamed URLs come first, followed by the oldest retrievals. Each completed fetch advances its checkpoint in landed metadata. Discovery is capped at 600 catalog pages and fails if it cannot finish. Up to 1,250 model pages are fetched, and the backlog stays eligible for subsequent runs. At the previous catalog size of 14,877 phones, the daily rotation takes 12 days, leaving two days of slack in the 14-day freshness window. Requests use at least the eight-second delay documented in M1.
+
+Wikidata re-reads every result page for the GSMArena ID property, ordered by item, ID and article, with a cap of 20 pages of 500 rows each by default. Wikipedia re-reads the current revision of every linked English title, 25 at a time, with a 5,000-title cap. Full re-enumeration provides overlap across the available results. Missing Wikipedia titles are recorded as unavailable. The ingester publishes each complete response pair as it goes and can repair interrupted publication on its next invocation. It reads `PHONE_DATA_USER_AGENT`, including the existing local `.env` fallback.
+
+**Delay evidence and source memory.** GSMArena supplies an announcement year for some models. The earlier capture included models announced years before retrieval, so a cutoff on that year would exclude late discoveries. Wikidata’s M1 extract supplies no record timestamp. Wikipedia supplies a precise revision timestamp. `scripts/m5_evidence.py` calculates the GSMArena calendar-year age range and Wikipedia median and maximum revision age at retrieval. Quantitative results are pending execution. Revision age measures how long the observed revision had existed at retrieval.
+
+These endpoints expose the current catalog, claims and article revisions. An outage of any length can lose versions that appear and disappear between polls, and there is no guaranteed window for recovering those versions. The ingester reports a source retrieval gap after 36 hours. After a missed run, compare recoverable entity counts before and after. The missed acquisition slots stay empty, and the monitor keeps them visible in its seven-day completeness window.
+
+**Loading and version order.** Load reprocesses the landed files in one transaction. File hashes and metadata are verified against the manifest, stable keys are preserved and dependencies load parent first. The guarded upserts prefer the greatest `retrieved_at`, breaking ties by the relative source path. An older landing can add history while the newer row remains current. The M2 full-data load took about 2½ minutes on the initial capture. Measure the current runtime from `pipeline_run`. At eight seconds per request, 1,250 model pages alone take about 2 hours 47 minutes. Revisit loading if a full load exceeds 90 minutes or approaches the monitor’s grace period.
+
+**Cleaning and validation.** Cleaning rebuilds over all available history. Flags may change as source history or mappings change. The M3 STOP checks are retained. Relative model coverage, known missing fields, ambiguous prices, multi-QID mappings and the lack of verified MSRP remain visible as INFO because they are known properties of this data. Freshness compares source retrievals with the UTC run clock. For online runs, zero newly loaded response rows or at least ten times the median of up to 14 prior successful scheduled runs raises a volume WARN. Offline rebuilds show freshness and volume as INFO because they use a fixed archive.
+
+## Operations
+
+Run from the repository root after installing `requirements.txt` in the project virtual environment.
+
+~~~powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python src/run_pipeline.py
+& $python src/run_pipeline.py --skip-ingest
+& $python src/run_pipeline.py --skip-ingest --run-time 2026-11-28T08:10Z
+& $python src/monitor.py
+~~~
+
+The runner supplies the UTC clock to subprocesses through `PHONE_PIPELINE_TIME`. Load and clean use landed timestamps for versioning and cleaning. Offline `--run-time` sets the validation clock while rebuilding from all landed data. Repeat the offline command after changing mappings or adding historical landings. For an independent build, use `--db tmp/m5-fresh/phones.db --log tmp/m5-fresh/pipeline_log.db`.
+
+Exit 0 means all selected stages succeeded. The runner returns the first failed stage’s code. Exit 2 can indicate missing ingestion configuration or invalid arguments. Exit 75 means another run holds a lock. Exit 124 means a timeout. The run log is `data/pipeline_log.db` and Task Scheduler redirects output to `logs/pipeline.log` and `logs/monitor.log`. A forced kill can leave a stale lock. Check its PID and confirm the runner and child have stopped before removing it.
+
+### Windows schedule
+
+The exported definitions from Oğuzhan Karacan’s `Surface` are in [task_scheduler.xml](../ops/task_scheduler.xml) and [monitor_task_scheduler.xml](../ops/monitor_task_scheduler.xml). The daily pipeline slot is 02:10 and the monitor slot is 11:10, both Europe/Istanbul. The tasks use the local account and can run without a logged-in session. Keep the checkout and virtual environment available locally, and use the ignored `.env` if Task Scheduler cannot see the contact environment variable.
+
+When ready to start scheduled operation, register the tasks for the current Windows identity and checkout location.
+
+~~~powershell
+.\ops\install_m5_tasks.ps1 -ExportDefinitions
+~~~
+
+The monitor uses a 36-hour success and gap allowance for ordinary daily jitter. It checks seven daily acquisition slots after the nine-hour grace period and reports gaps from the last 14 days. It compares the latest inventory from all three sources against loaded entities. GSMArena entity freshness uses 14 days, and Wikimedia entities use 36 hours. An ALARM gives exit 1, and the output is retained locally.
+
+## Evidence
+
+**Current status.** The definitions were exported and the tasks were removed after the request to defer execution. No scheduled acquisition ran. One offline rebuild was started and interrupted before completion. The final implementation and drill suite await execution. Earlier M4 measurements are preserved in [the M4 evidence directory](m4/README.md).
+
+**Full build and run log.** Once execution is authorized, build offline and verify the M4 notebook and regressions. The `SUMMARY` query in `scripts/m5_evidence.py` shows the scheduled first and last run, number of runs, Istanbul calendar days, and failed stages by code. The script also prints failure details, per-step latencies and source age measures. Save the measured output after seven consecutive scheduled days.
+
+~~~powershell
+& $python src/run_pipeline.py --skip-ingest
+& $python scripts/run_m4_eda.py
+& $python -m unittest discover -s tests -v
+& $python scripts/m5_evidence.py
+~~~
+
+**Missed-run demonstration.** After establishing an actual baseline, leave the monitor enabled and disable the pipeline across two daily slots. Save the monitor’s gap and completeness output before re-enabling the pipeline. Save the next scheduled ingest’s GSMArena before-and-after completeness lines and the next monitor output. If the backlog exceeds a batch, capture its decline across subsequent runs. Preserve the missed slots in the evidence and allow seven consecutive days after the interruption. This demonstration remains pending.
+
+**Failure drills.** [The offline suite](../tests/test_pipeline.py) uses disposable landings, databases and logs. The public-endpoint configuration drill expects one ingest record with code 2. The broken JSON drill checks that only load runs and the database bytes stay unchanged. The timeout drill expects 124, and the overlap drill expects 75 with no attempted stage. The backfill drill lands an older observation after a newer value and compares M2/M3 data across repeated runs. The monitor drill uses synthetic schedule rows and a late model fixture to exercise all four alarms and check entity recovery. Its fixture rows are kept separate from the real schedule log. Drill results are pending execution.
+
+**Tag and submission.** Capture the actual monitor output on tag day. Once the schedule and drills are verified and the team has reviewed and committed its work, push the reviewed `m5` tag and submit the repository URL, run-log database, built phone database and course-permitted raw archive. Scheduled evidence, member contributions and submission are pending.
+
+## Remaining failure modes
+
+Transient changes and deletions between polls may leave no trace. Wikidata results are live, so edits can shift a row across pages mid-scan. A structurally valid but incorrect response can pass parsing. A larger catalog or extended outage can outgrow the rotation window. A laptop that stays off cannot run either task, and the monitor reports the gap when it next runs. The archive and full-load cost grow with each acquisition.

@@ -212,7 +212,7 @@ def prepared(con, mappings):
 
 def clean(database=DEFAULT_DB, mappings_dir=cfg.MAPPINGS, *, verbose=True, fail_after=None):
     mappings = read_mappings(mappings_dir)
-    con = connect(database)
+    con = connect(database, create=False)
     try:
         con.execute('BEGIN IMMEDIATE')
         if not con.execute('SELECT COUNT(*) FROM phone').fetchone()[0]:

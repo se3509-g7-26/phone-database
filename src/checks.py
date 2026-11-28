@@ -59,7 +59,7 @@ def run_checks(database=DEFAULT_DB, raw=ROOT / 'data' / 'raw', *, temp_parent=No
         copied = Path(directory) / 'check.db'
         # SQLite backup gets a consistent snapshot; the source opens read-only.
         source = connect(database, read_only=True)
-        target = connect(copied)
+        target = connect(copied, create=True)
         try:
             source.backup(target)
         finally:

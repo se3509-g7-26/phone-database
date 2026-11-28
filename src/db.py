@@ -1,4 +1,5 @@
 """The only SQLite connection entry point, shared by loading and checks."""
+from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
 
@@ -32,17 +33,19 @@ ROWS_SQL = {
 }
 
 
-def connect(path=DEFAULT_DB, *, read_only=False):
+def connect(path=DEFAULT_DB, *, read_only=False, create=False):
     """Connect to the SQLite database and enforce PRAGMA foreign_keys = ON immediately.
 
-    Requires SQLite 3.37 or later to ensure STRICT table support.
+    Requires SQLite 3.37 or later to ensure STRICT table support. Callers
+    creating a database must opt in explicitly.
     """
     if sqlite3.sqlite_version_info < (3, 37):
         raise RuntimeError('SQLite 3.37 or later is required for STRICT tables')
     path = Path(path)
-    if not read_only:
+    if not read_only and create:
         path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True) if read_only else sqlite3.connect(path)
+    mode = 'ro' if read_only else 'rwc' if create else 'rw'
+    con = sqlite3.connect(path.resolve().as_uri() + '?mode=' + mode, uri=True)
     con.execute('PRAGMA foreign_keys = ON')
     con.row_factory = sqlite3.Row
     return con
@@ -76,3 +79,22 @@ def contents_digest(con):
             digest.update(row.encode('utf-8') + b'\n')
         result[table] = digest.hexdigest()
     return result
+
+
+def parse_clock(value):
+    """Parse an explicit timezone-aware ISO 8601 clock and normalize to UTC."""
+    stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if stamp.tzinfo is None:
+        raise ValueError('a timezone offset or Z is required')
+    return stamp.astimezone(timezone.utc)
+
+
+def utc_text(stamp):
+    return stamp.isoformat(timespec='microseconds').replace('+00:00', 'Z')
+
+
+def retrieval_clock(value):
+    """Parse current ISO timestamps and the compact M1 metadata format."""
+    if len(value) == 22 and value[8] == 'T' and value.endswith('Z'):
+        return datetime.strptime(value, '%Y%m%dT%H%M%S%fZ').replace(tzinfo=timezone.utc)
+    return parse_clock(value)
