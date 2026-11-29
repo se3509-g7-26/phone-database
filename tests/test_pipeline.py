@@ -72,6 +72,34 @@ class PipelineDrills(unittest.TestCase):
         self.assertIn('timed out', result.stdout)
         self.assert_order([(STEPS[1], 124)])
 
+    def test_output_survives_a_legacy_console_code_page(self):
+        # Task Scheduler redirects output to a file, which Windows encodes
+        # with the ANSI code page. clean.py prints currency signs such as the
+        # rupee, and the monitor prints an arrow in its gap detail.
+        legacy = dict(os.environ, PYTHONIOENCODING='cp1252')
+        result = self.pipeline(env=legacy)
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assert_order([(step, 0) for step in STEPS[1:]])
+        now = parse_clock(STAMP)
+        later = now + timedelta(days=3)
+        with closing(connect(self.log)) as con, con:
+            con.executemany('INSERT INTO pipeline_run VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                            [(run_id, utc_text(stamp), step, STAMP, STAMP, 0, 'scheduled', '')
+                             for run_id, stamp in (('before', now), ('after', later))
+                             for step in STEPS])
+        self.inventory.write_text(json.dumps({
+            'run_time': STAMP, 'ids': ['123'], 'wikidata_ids': ['Q1'], 'wikipedia_ids': ['1'],
+        }), encoding='utf-8')
+        checked = subprocess.run(
+            [sys.executable, 'src/monitor.py', '--db', str(self.db), '--log', str(self.log),
+             '--inventory', str(self.inventory), '--now', utc_text(later)],
+            cwd=ROOT, env=legacy, timeout=60, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
+        self.assertEqual(1, checked.returncode, checked.stdout)
+        self.assertIn('ALARM gaps: ', checked.stdout)
+        self.assertIn('→', checked.stdout)
+        self.assertNotIn('Traceback', checked.stdout)
+
     def test_lock_refuses_a_second_runner_without_log_rows(self):
         with pipeline_lock(self.db.with_suffix('.lock')):
             result = self.pipeline()

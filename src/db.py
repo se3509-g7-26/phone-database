@@ -2,8 +2,9 @@
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
+import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT =Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / 'data' / 'phones.db'
 TABLES = ('raw_file', 'phone', 'phone_snapshot', 'specification', 'wikidata_item',
           'phone_item_link', 'wikipedia_article', 'article_revision', 'quarantine')
@@ -98,3 +99,15 @@ def retrieval_clock(value):
     if len(value) == 22 and value[8] == 'T' and value.endswith('Z'):
         return datetime.strptime(value, '%Y%m%dT%H%M%S%fZ').replace(tzinfo=timezone.utc)
     return parse_clock(value)
+
+
+def utf8_output():
+    """Write console output as UTF-8.
+
+    Redirected output on Windows otherwise uses the ANSI code page, which has
+    no currency signs such as the rupee or arrows, and print() then raises.
+    Task Scheduler redirects to a log file, so this matters for scheduled runs.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')

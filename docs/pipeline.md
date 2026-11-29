@@ -54,6 +54,8 @@ The runner supplies the UTC clock to subprocesses through `PHONE_PIPELINE_TIME`.
 
 Exit 0 means all selected stages succeeded. The runner returns the first failed stage’s code. Exit 2 can indicate missing ingestion configuration or invalid arguments. Exit 75 means another run holds a lock. Exit 124 means a timeout. The run log is `data/pipeline_log.db` and Task Scheduler redirects output to `logs/pipeline.log` and `logs/monitor.log`. A forced kill can leave a stale lock. Check its PID and confirm the runner and child have stopped before removing it.
 
+The runner and the monitor write their output as UTF-8. Redirected output on Windows otherwise uses the ANSI code page, and the first rupee sign from `clean.py` or arrow in the monitor's gap detail made `print()` fail. Each step's row is written to the run log before its output is echoed.
+
 ### Windows schedule
 
 The exported definitions from Oğuzhan Karacan’s `Surface` are in [task_scheduler.xml](../ops/task_scheduler.xml) and [monitor_task_scheduler.xml](../ops/monitor_task_scheduler.xml). The daily pipeline slot is 02:10 and the monitor slot is 11:10, both Europe/Istanbul. The tasks use the local account and can run without a logged-in session. Keep the checkout and virtual environment available locally, and use the ignored `.env` if Task Scheduler cannot see the contact environment variable.

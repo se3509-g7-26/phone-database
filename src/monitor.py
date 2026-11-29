@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from db import DEFAULT_DB, ROOT, connect, parse_clock, utc_text
+from db import DEFAULT_DB, ROOT, connect, parse_clock, utc_text, utf8_output
 from pipeline_policy import MODEL_WINDOW, SOURCES, SOURCE_WINDOW, source_freshness
 from run_pipeline import DEFAULT_LOG, STEPS
 
@@ -189,6 +189,7 @@ def monitor(database, log, inventory_path, now):
 
 
 def main():
+    utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--now', type=parse_clock)
     parser.add_argument('--db', type=Path, default=DEFAULT_DB)

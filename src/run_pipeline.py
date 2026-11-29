@@ -11,7 +11,7 @@ import sys
 import tempfile
 from uuid import uuid4
 
-from db import DEFAULT_DB, ROOT, connect, parse_clock, utc_text
+from db import DEFAULT_DB, ROOT, connect, parse_clock, utc_text, utf8_output
 
 DATA = ROOT / 'data'
 DEFAULT_LOG = DATA / 'pipeline_log.db'
@@ -76,8 +76,6 @@ def run_step(command, timeout, env):
             detail = '\n'.join([*dict.fromkeys(line for line in important if line not in detail), detail])
         if message:
             detail = f'{detail}\n{message}'.strip()
-        if detail:
-            print(detail, flush=True)
         return code, detail
 
 
@@ -127,6 +125,9 @@ def run(args):
                     con.execute('INSERT INTO pipeline_run VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                                 (run_id, env['PHONE_PIPELINE_TIME'], step, started,
                                  finished, code, 'scheduled' if args.scheduled else 'manual', detail))
+                # Echo only after the step is recorded, so console trouble cannot hide it.
+                if detail:
+                    print(detail, flush=True)
                 if code:
                     print(f'FAILED {run_id} {step} (exit {code})')
                     return code
@@ -142,6 +143,7 @@ def volume(detail):
 
 
 def main():
+    utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-time', type=parse_clock, default=None)
     parser.add_argument('--skip-ingest', action='store_true')
