@@ -30,7 +30,24 @@ flowchart LR
 
 Wikidata re-reads every result page for the GSMArena ID property, ordered by item, ID and article, with a cap of 20 pages of 500 rows each by default. Wikipedia re-reads the current revision of every linked English title, 25 at a time, with a 5,000-title cap. Full re-enumeration provides overlap across the available results. Missing Wikipedia titles are recorded as unavailable. The ingester publishes each complete response pair as it goes and can repair interrupted publication on its next invocation. It reads `PHONE_DATA_USER_AGENT`, including the existing local `.env` fallback.
 
-**Delay evidence and source memory.** GSMArena supplies an announcement year for some models. The earlier capture included models announced years before retrieval, so a cutoff on that year would exclude late discoveries. Wikidata’s M1 extract supplies no record timestamp. Wikipedia supplies a precise revision timestamp. `scripts/m5_evidence.py` calculates the GSMArena calendar-year age range and Wikipedia median and maximum revision age at retrieval. Quantitative results are pending execution. Revision age measures how long the observed revision had existed at retrieval.
+**Delay evidence and source memory.** Each landed file records when it was retrieved, and every M2 row carries that time. `scripts/m5_evidence.py` compares it with the time the record describes. The table below comes from the M1 capture (15,565 landed responses, 9–11 October 2026), measured on a fresh `--skip-ingest` build:
+
+| Source | What the record describes | Measure | Result |
+| --- | --- | --- | --- |
+| GSMArena | announcement date (day or month precision) | landed date minus announcement | n=12,346; min 1.0 d; median 3,629.0 d; p90 6,490.0 d; max 9,382.0 d; 2,379 with year or quarter only; 152 not announced or expected; 0 announced after landing |
+| GSMArena | catalog additions: the 500 highest model IDs (IDs 14494–15001) | announcement age at landing | 182 within 90 days; 18 more than a year old |
+| GSMArena | release status | pages that describe a future event and will be revised | 10 "Coming soon" or "Rumored"; 12 with an expected release date |
+| Wikipedia | current revision timestamp | landed time minus revision time | n=1,806; min 0.2 d; median 103.3 d; p90 577.0 d; max 5,851.8 d; 49 of 1806 revised within 36 h before landing |
+| Wikidata | nothing: the SPARQL result has no record timestamp | — | 2,539 items; delay cannot be measured |
+
+What this means for the overlap:
+
+- **GSMArena records arrive late, and a time cutoff would lose them.** 18 of the 500 most recently added catalog IDs describe phones announced more than a year before they were landed. A run that asked for "models announced since the last run" would miss them, and so would a cursor on the highest model ID seen, because the catalog also changes pages it already has. So each run lists the whole catalog (364 listing pages at the current size), and the listing itself is the overlap.
+- **GSMArena revises earlier values.** Pages that say "Coming soon" or carry an expected release date will change when the phone ships, and prices and statuses change without a new model ID. The model refresh therefore re-reads every known page within the 14-day rotation instead of fetching each page once.
+- **Wikipedia is revised continuously.** The median current revision was months old at retrieval, but a small share had been edited within the 36 hours before landing. Every run re-reads the current revision of every linked article, so the overlap is the whole linked set. The 36-hour source window matches one missed daily run plus jitter.
+- **Wikidata has no record time.** The SPARQL result has no timestamp, so its delay cannot be measured. Each run re-reads every result page, which makes the overlap the whole result.
+
+Revision age is how long the observed revision had existed when it was retrieved, not how late an edit reached us. GSMArena delays use the announced day, or the first day of the announced month. Models announced only by year or quarter, or not announced yet, are counted separately.
 
 These endpoints expose the current catalog, claims and article revisions. An outage of any length can lose versions that appear and disappear between polls, and there is no guaranteed window for recovering those versions. The ingester reports a source retrieval gap after 36 hours. After a missed run, compare recoverable entity counts before and after. The missed acquisition slots stay empty, and the monitor keeps them visible in its seven-day completeness window.
 
