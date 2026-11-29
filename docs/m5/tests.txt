@@ -1,0 +1,75 @@
+test_ambiguous_missing_invalid_and_units (test_clean.CleanTests.test_ambiguous_missing_invalid_and_units) ... ok
+test_database_failure_rolls_back_complete_layer (test_clean.CleanTests.test_database_failure_rolls_back_complete_layer) ... ok
+test_every_stop_check_fails_and_cli_returns_nonzero (test_clean.CleanTests.test_every_stop_check_fails_and_cli_returns_nonzero) ... ok
+test_first_build_ddl_and_rows_roll_back_together (test_clean.CleanTests.test_first_build_ddl_and_rows_roll_back_together) ... ok
+test_flag_typo_rejected_by_database (test_clean.CleanTests.test_flag_typo_rejected_by_database) ... ok
+test_labelled_memory_pairs_parse_without_choosing_a_configuration (test_clean.CleanTests.test_labelled_memory_pairs_parse_without_choosing_a_configuration) ... ok
+test_mapping_changes_and_restoration_are_idempotent (test_clean.CleanTests.test_mapping_changes_and_restoration_are_idempotent) ... ok
+test_os_alias_prefix_ends_at_word_boundary (test_clean.CleanTests.test_os_alias_prefix_ends_at_word_boundary) ... ok
+test_raw_untouched_and_repeat_contents_identical (test_clean.CleanTests.test_raw_untouched_and_repeat_contents_identical) ... ok
+test_threshold_change_only_changes_outlier_flags_and_restores (test_clean.CleanTests.test_threshold_change_only_changes_outlier_flags_and_restores) ... ok
+test_warnings_do_not_fail_cli (test_clean.CleanTests.test_warnings_do_not_fail_cli) ... ok
+test_coverage_counts_unpriced_models_in_denominator (test_explore.ExploreTests.test_coverage_counts_unpriced_models_in_denominator) ... ok
+test_display_split_puts_threshold_in_large_group_and_skips_missing (test_explore.ExploreTests.test_display_split_puts_threshold_in_large_group_and_skips_missing) ... ok
+test_edge_sentence_names_every_brand (test_explore.ExploreTests.test_edge_sentence_names_every_brand) ... ok
+test_markdown_table_formats_missing_flags_and_floats (test_explore.ExploreTests.test_markdown_table_formats_missing_flags_and_floats) ... ok
+test_paired_blocks_preserve_constant_contrast (test_explore.ExploreTests.test_paired_blocks_preserve_constant_contrast) ... ok
+test_pearson_constant_and_short_are_undefined (test_explore.ExploreTests.test_pearson_constant_and_short_are_undefined) ... ok
+test_percentile_interpolates_and_keeps_singleton (test_explore.ExploreTests.test_percentile_interpolates_and_keeps_singleton) ... ok
+test_queries_bind_every_value (test_explore.ExploreTests.test_queries_bind_every_value) ... ok
+test_ram_levels_split_screens_and_mark_thin_levels (test_explore.ExploreTests.test_ram_levels_split_screens_and_mark_thin_levels) ... ok
+test_report_regenerates_from_committed_results (test_explore.ExploreTests.test_report_regenerates_from_committed_results) ... ok
+test_summary_of_empty_group_has_no_statistics (test_explore.ExploreTests.test_summary_of_empty_group_has_no_statistics) ... ok
+test_tied_spearman_uses_average_ranks (test_explore.ExploreTests.test_tied_spearman_uses_average_ranks) ... ok
+test_brand_filter_pages_are_not_models (test_ingest.IngestionRegressionTests.test_brand_filter_pages_are_not_models) ... ok
+test_fragment_links_are_one_page (test_ingest.IngestionRegressionTests.test_fragment_links_are_one_page) ... ok
+test_gsmarena_requests_mobile_host_directly (test_ingest.IngestionRegressionTests.test_gsmarena_requests_mobile_host_directly) ... ok
+test_http_200_slowdown_retries_before_saving (test_ingest.IngestionRegressionTests.test_http_200_slowdown_retries_before_saving) ... ok
+test_paths_are_inside_project (test_ingest.IngestionRegressionTests.test_paths_are_inside_project) ... ok
+test_placeholder_contact_stops_before_requests (test_ingest.IngestionRegressionTests.test_placeholder_contact_stops_before_requests) ... ok
+test_slugs_with_punctuation_are_discovered (test_ingest.IngestionRegressionTests.test_slugs_with_punctuation_are_discovered) ... ok
+test_square_brackets_are_requested_unencoded (test_ingest.IngestionRegressionTests.test_square_brackets_are_requested_unencoded) ... ok
+test_valid_dotenv_contact_and_independent_sources (test_ingest.IngestionRegressionTests.test_valid_dotenv_contact_and_independent_sources) ... ok
+test_wikidata_ids_come_from_saved_responses (test_ingest.IngestionRegressionTests.test_wikidata_ids_come_from_saved_responses) ... ok
+test_wikidata_linked_models_are_fetched_first (test_ingest.IngestionRegressionTests.test_wikidata_linked_models_are_fetched_first) ... ok
+test_bad_body_after_new_model_rolls_back_all_contents (test_load.LoadTests.test_bad_body_after_new_model_rolls_back_all_contents) ... ok
+test_changed_landed_file_rejected_and_missing_metadata_fails (test_load.LoadTests.test_changed_landed_file_rejected_and_missing_metadata_fails) ... ok
+test_empty_db_failure_rolls_back_schema_too (test_load.LoadTests.test_empty_db_failure_rolls_back_schema_too) ... ok
+test_invalid_comment_bytes_do_not_change_valid_specifications (test_load.LoadTests.test_invalid_comment_bytes_do_not_change_valid_specifications) ... ok
+test_invalid_specification_bytes_quarantine_model_without_replacement (test_load.LoadTests.test_invalid_specification_bytes_quarantine_model_without_replacement) ... ok
+test_latest_retrieval_wins_with_snapshots_and_stable_keys (test_load.LoadTests.test_latest_retrieval_wins_with_snapshots_and_stable_keys) ... ok
+test_many_to_many_links_keep_both_directions (test_load.LoadTests.test_many_to_many_links_keep_both_directions) ... ok
+test_missing_source_and_orphan_metadata_are_fatal (test_load.LoadTests.test_missing_source_and_orphan_metadata_are_fatal) ... ok
+test_required_checks_and_idempotence (test_load.LoadTests.test_required_checks_and_idempotence) ... Wrote docs/eda_report.md
+Duplicate natural key: PASS
+Orphan event: PASS
+NULL key: PASS
+Wrong type: PASS
+Idempotence: PASS
+Atomicity: PASS
+foreign_key_check: PASS
+All tables STRICT: PASS
+ok
+test_slowdown_quarantined_catalog_retained_as_provenance (test_load.LoadTests.test_slowdown_quarantined_catalog_retained_as_provenance) ... ok
+test_spec_parser_preserves_continuations_and_superscripts (test_load.LoadTests.test_spec_parser_preserves_continuations_and_superscripts) ... ok
+test_tied_timestamp_has_same_winner_across_incremental_loads (test_load.LoadTests.test_tied_timestamp_has_same_winner_across_incremental_loads) ... ok
+test_timezone_normalization_and_rejection (test_load.LoadTests.test_timezone_normalization_and_rejection) ... ok
+test_unknown_article_item_and_invalid_record_are_quarantined (test_load.LoadTests.test_unknown_article_item_and_invalid_record_are_quarantined) ... ok
+test_unknown_reference_quarantined_and_later_resolved (test_load.LoadTests.test_unknown_reference_quarantined_and_later_resolved) ... ok
+test_backfills_keep_newer_value_and_are_repeatable (test_pipeline.PipelineDrills.test_backfills_keep_newer_value_and_are_repeatable) ... ok
+test_broken_landed_json_rolls_back_load_and_stops (test_pipeline.PipelineDrills.test_broken_landed_json_rolls_back_load_and_stops) ... ok
+test_hanging_step_timeout_is_logged (test_pipeline.PipelineDrills.test_hanging_step_timeout_is_logged) ... ok
+test_lock_refuses_a_second_runner_without_log_rows (test_pipeline.PipelineDrills.test_lock_refuses_a_second_runner_without_log_rows) ... ok
+test_missing_source_contact_stops_at_ingest (test_pipeline.PipelineDrills.test_missing_source_contact_stops_at_ingest) ... ok
+test_monitor_alarms_and_recovery_using_synthetic_schedule (test_pipeline.PipelineDrills.test_monitor_alarms_and_recovery_using_synthetic_schedule) ... ok
+test_output_survives_a_legacy_console_code_page (test_pipeline.PipelineDrills.test_output_survives_a_legacy_console_code_page) ... ok
+test_every_placeholder_is_bound_and_every_binding_is_used (test_sql_parameters.BoundQueries.test_every_placeholder_is_bound_and_every_binding_is_used) ... ok
+test_queries_find_the_model_with_ordinary_values (test_sql_parameters.BoundQueries.test_queries_find_the_model_with_ordinary_values) ... ok
+test_values_written_like_sql_are_only_data (test_sql_parameters.BoundQueries.test_values_written_like_sql_are_only_data) ... ok
+test_no_statement_is_assembled_from_values (test_sql_parameters.StaticScan.test_no_statement_is_assembled_from_values) ... ok
+test_query_files_use_named_placeholders_only (test_sql_parameters.StaticScan.test_query_files_use_named_placeholders_only) ... ok
+
+----------------------------------------------------------------------
+Ran 61 tests in 5.796s
+
+OK
