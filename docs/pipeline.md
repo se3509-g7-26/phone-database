@@ -67,6 +67,21 @@ The first build reads every landed file for the first time, and on this laptop t
 
 **Cleaning and validation.** Cleaning rebuilds over all available history. Flags may change as source history or mappings change. The M3 STOP checks are retained. Relative model coverage, known missing fields, ambiguous prices, multi-QID mappings and the lack of verified MSRP remain visible as INFO because they are known properties of this data. Freshness compares source retrievals with the UTC run clock. For online runs, zero newly loaded response rows or at least ten times the median of up to 14 prior successful scheduled runs raises a volume WARN. Offline rebuilds show freshness and volume as INFO because they use a fixed archive.
 
+*Why these checks are INFO.* In M3 every non-STOP check was a WARN. A daily run would then warn every day about the same known facts, and a warning that is always on stops being read. Each check below was moved to INFO for a stated reason, and each has something else that still catches the failure it was meant to catch. The values are from the M3 and M4 validation on the full M1 data ([M3](m3/validate.txt), [M4](m4/validate.txt)).
+
+| Check | M3 | M5 | Last value | Why INFO | What still catches a real problem |
+| --- | --- | --- | --- | --- | --- |
+| numeric missing share per catalog field ≤30% | WARN | INFO | price 33.5%, internalmemory 59.0% | GSMArena has no price for many older or unreleased models, and M3 accepts only one explicit storage/RAM pair. Both shares are properties of the source and of a deliberate M3 rule, so they are over 30% on every run. | The detail line prints each share, so a jump is visible. Broken parsing that leaves flags and values out of step is the STOP `flags agree with cleaned values`. |
+| numeric missing share per entity ≤30% | WARN | INFO | 4,717 models | Same causes as above, counted per model: feature phones, watches and announced-only models list few numeric fields. | As above; the count is printed on every run. |
+| resolved entities covered in latest snapshot window | WARN | INFO | 0 outside 30 days (M3) | The window is anchored on the newest landed page, not the clock. Once scheduled runs land new pages, the M1 pages from October fall outside 30 days until the 12-day rotation has re-read them, which is expected and not an error. | The monitor's freshness check against the clock (14 days for GSMArena, 36 hours for Wikimedia) gives exit 1, and the online `source freshness from pipeline clock` check is a WARN. |
+| price strings have one interpretable amount | WARN | INFO | 460 current price cells | These cells list several prices or variants. M3 decided not to choose one, so they stay unresolved by design. | Analysis uses only the `ok` and conversion flags, so these cells never enter a result. The count is printed on every run. |
+| model to Wikidata identity unambiguous | WARN | INFO | 24 models with several QIDs | Some Wikidata items describe a family or a regional variant. M2 keeps the link many-to-many on purpose rather than merging. | `phone_item_link` keeps every observed link; the foreign-key and STRICT checks are STOP. |
+| launch MSRP evidence available | WARN | INFO | always false | No source gives a verified launch price, market and configuration. This is a limit of the project, not something a run can fix. | The README, cleaning report and EDA report all say catalog prices are not launch MSRP. |
+| source freshness from pipeline clock | — | WARN online, INFO offline | — | New in M5. An offline rebuild uses the fixed M1 archive, which is older than 36 hours by definition. | Online runs keep it as a WARN, and the monitor checks freshness independently. |
+| volume of newly loaded raw-response rows | — | WARN online, INFO offline | — | New in M5. An offline rebuild lands nothing, so zero new rows is expected. | Online runs keep it as a WARN, for zero rows or at least ten times the rolling median. |
+
+Every STOP check from M3 is unchanged and still gives a nonzero exit.
+
 ## Operations
 
 Run from the repository root after installing `requirements.txt` in the project virtual environment.
