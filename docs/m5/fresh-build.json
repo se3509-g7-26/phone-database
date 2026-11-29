@@ -1,0 +1,101 @@
+{
+  "command": "python src/run_pipeline.py --skip-ingest --run-time 2026-11-30T09:00Z",
+  "raw": "data/raw",
+  "landed_responses": {
+    "gsmarena": 15486,
+    "wikidata": 6,
+    "wikipedia": 73
+  },
+  "python": "3.14.3",
+  "sqlite": "3.50.4",
+  "builds": {
+    "a": {
+      "exit_code": 0,
+      "wall_seconds": 166.6,
+      "steps": [
+        {
+          "step": "src/load.py",
+          "exit_code": 0,
+          "seconds": 134.4
+        },
+        {
+          "step": "src/clean.py",
+          "exit_code": 0,
+          "seconds": 26.6
+        },
+        {
+          "step": "src/validate.py",
+          "exit_code": 0,
+          "seconds": 5.2
+        }
+      ],
+      "closing_line": "SUCCESS 9963bd1d646e4b83b47d4ff574ddbeed"
+    },
+    "b": {
+      "exit_code": 0,
+      "wall_seconds": 162.1,
+      "steps": [
+        {
+          "step": "src/load.py",
+          "exit_code": 0,
+          "seconds": 132.2
+        },
+        {
+          "step": "src/clean.py",
+          "exit_code": 0,
+          "seconds": 24.6
+        },
+        {
+          "step": "src/validate.py",
+          "exit_code": 0,
+          "seconds": 4.9
+        }
+      ],
+      "closing_line": "SUCCESS d68f8269b6964e30aa7010f7ad7146fe"
+    }
+  },
+  "tables": 14,
+  "identical_tables": true,
+  "differing_tables": [],
+  "table_rows": {
+    "article_revision": 1806,
+    "currency_map": 7,
+    "field_rule_map": 6,
+    "os_category_map": 43,
+    "phone": 14877,
+    "phone_clean": 14877,
+    "phone_item_link": 2566,
+    "phone_snapshot": 14881,
+    "quarantine": 11,
+    "raw_file": 15565,
+    "specification": 598283,
+    "specification_clean": 598283,
+    "wikidata_item": 2539,
+    "wikipedia_article": 1806
+  },
+  "table_sha256": {
+    "(schema)": "cbace1c24c3806b21793c452126de10c73f6f3b6e47a2e14f3f383e8546b6ac5",
+    "article_revision": "a21e244bcc17ac68f0ce6c0558ae59b6b9e3b6fba89683649f2ec3289d6baa2f",
+    "currency_map": "2901b335ad4c61825cce02f01227975d05d827cc391ba221be19d59f328f5ae2",
+    "field_rule_map": "8e4ef532062bdd8d313ed0e2ebed0cd00bada55219ef04f2b86a3254231887e1",
+    "os_category_map": "3b4ef2988c5b9614a4352d3b49752889a934bfac4ec55d9866212e253d434769",
+    "phone": "81d97c4be86ae306e4ac9a1bc616d0a8e73528a2118e9f19b948e2b0f5fdce5c",
+    "phone_clean": "16559b9f7c32808318fed12f8232cc4849e4776502615e8ee44c9055dff64fcc",
+    "phone_item_link": "c1a7d2346358997453c977423a7d576642b277d11c6bf655b3f99049a00a1d8a",
+    "phone_snapshot": "a55a5ece456d62a37dbab6e03122cc9ab76a45e59a7de6f67c6cd9710a6f7c5a",
+    "quarantine": "c7b2f4d90fba83e827bfef6ed54db0e786b3709da13f9c05171058c4e920dadb",
+    "raw_file": "5809d823a22c4dbc122bb16d3ee9feeb07e08938ecc8ac9042458611b543cc2c",
+    "specification": "dce586e1989e22465102eb94104998b546e07f5d216a71d8777b9cf088ad30ee",
+    "specification_clean": "699f4ca1595c12950a7f17d1f5fadd387e39b9835544f1c6e8b03ac4607b7a05",
+    "wikidata_item": "c3aaa83e7926d7ac0325aeb0653a5c00b182cd5635c3308fa85d8bb25e1c199c",
+    "wikipedia_article": "c18d51f81d9206e4d89ab62afc361ab3d1765111e6129ef0c5d13b0cbf560ec4"
+  },
+  "m4_notebook": {
+    "command": "python -m jupyter nbconvert --to notebook --execute --inplace notebooks/m4_eda.ipynb",
+    "database": "tmp/m5-fresh/a/phones.db",
+    "executed_without_error": true,
+    "seconds": 9.1,
+    "figures_report_results_unchanged": true,
+    "database_unchanged": true
+  }
+}

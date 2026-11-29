@@ -51,7 +51,19 @@ Revision age is how long the observed revision had existed when it was retrieved
 
 These endpoints expose the current catalog, claims and article revisions. An outage of any length can lose versions that appear and disappear between polls, and there is no guaranteed window for recovering those versions. The ingester reports a source retrieval gap after 36 hours. After a missed run, compare recoverable entity counts before and after. The missed acquisition slots stay empty, and the monitor keeps them visible in its seven-day completeness window.
 
-**Loading and version order.** Load reprocesses the landed files in one transaction. File hashes and metadata are verified against the manifest, stable keys are preserved and dependencies load parent first. The guarded upserts prefer the greatest `retrieved_at`, breaking ties by the relative source path. An older landing can add history while the newer row remains current. The M2 full-data load took about 2½ minutes on the initial capture. Measure the current runtime from `pipeline_run`. At eight seconds per request, 1,250 model pages alone take about 2 hours 47 minutes. Revisit loading if a full load exceeds 90 minutes or approaches the monitor’s grace period.
+**Loading and version order.** Load reprocesses the landed files in one transaction. File hashes and metadata are verified against the manifest, stable keys are preserved and dependencies load parent first. The guarded upserts prefer the greatest `retrieved_at`, breaking ties by the relative source path. An older landing can add history while the newer row remains current. At eight seconds per request, 1,250 model pages alone take about 2 hours 47 minutes. Revisit loading if a full load exceeds 90 minutes or approaches the monitor’s grace period.
+
+*How long the full reload takes now.* Measured from `pipeline_run` on Onur Atıcı’s laptop (Windows 11, Python 3.14, SQLite 3.50) with all 15,565 M1 responses, using `scripts/verify_m5.py`:
+
+| Step | Two builds, files already read once ([evidence](m5/fresh-build.json)) | First build right after extracting the archive |
+| --- | --- | --- |
+| `load.py` | 134.4 / 132.2 s | 839.3 s |
+| `clean.py` | 26.6 / 24.6 s | 24.5 s |
+| `validate.py` | 5.2 / 4.9 s | 4.8 s |
+
+The first build reads every landed file for the first time, and on this laptop the antivirus scans each file as it is opened. The scheduled machine reads mostly files it has read before, so the second column is the usual case.
+
+*When it stops being acceptable.* A scheduled run lands at most about 1,700 responses: the brand index, 364 catalog pages, up to 1,250 model pages, about 6 Wikidata pages and about 73 Wikipedia batches. Load time grows roughly linearly with the number of landed files, about 8.6 ms per file here. At that rate the 90-minute limit is reached at about 630,000 files, which is roughly 360 days of daily runs. The archive (655 MB for the M1 capture; GSMArena pages average 38 KB) grows by about 80 MB a day at full budget, about 29 GB a year. Disk space will become a problem before load time does. Before either limit, loading should switch to processing only files that are not yet in `raw_file`, keeping the guarded upserts so the newest version still wins.
 
 **Cleaning and validation.** Cleaning rebuilds over all available history. Flags may change as source history or mappings change. The M3 STOP checks are retained. Relative model coverage, known missing fields, ambiguous prices, multi-QID mappings and the lack of verified MSRP remain visible as INFO because they are known properties of this data. Freshness compares source retrievals with the UTC run clock. For online runs, zero newly loaded response rows or at least ten times the median of up to 14 prior successful scheduled runs raises a volume WARN. Offline rebuilds show freshness and volume as INFO because they use a fixed archive.
 
@@ -87,9 +99,15 @@ The monitor uses a 36-hour success and gap allowance for ordinary daily jitter. 
 
 ## Evidence
 
-**Current status.** The definitions were exported and the tasks were removed after the request to defer execution. No scheduled acquisition ran. One offline rebuild was started and interrupted before completion. The final implementation and drill suite await execution. Earlier M4 measurements are preserved in [the M4 evidence directory](m4/README.md).
+**Current status.** The definitions were exported and the tasks were removed after the request to defer execution. No scheduled acquisition ran. The full offline rebuild has since been run and verified (below). Earlier M4 measurements are preserved in [the M4 evidence directory](m4/README.md).
 
-**Full build and run log.** Once execution is authorized, build offline and verify the M4 notebook and regressions. The `SUMMARY` query in `scripts/m5_evidence.py` shows the scheduled first and last run, number of runs, Istanbul calendar days, and failed stages by code. The script also prints failure details, per-step latencies and source age measures. Save the measured output after seven consecutive scheduled days.
+**Fresh build, repeatability and the M4 notebook.** `scripts/verify_m5.py` builds the database twice from the landed archive (all 15,565 M1 responses), each time in an empty folder with `run_pipeline.py --skip-ingest --run-time 2026-11-30T09:00Z`. Both runs exited 0. All 14 tables, compared row by row from SQLite's own dump, are identical between the two builds, and the row counts match the M2 load (14,877 phones, 2,566 phone-to-item links, 1,806 Wikipedia revisions). The M4 notebook was then executed with the course's nbconvert command against the fresh build. It ran without error, left the database unchanged, and regenerated byte-identical figures, report and results. The notebook prints the database file's SHA-256, which differs for any rebuilt file, so the committed notebook is restored after the check. Results are in [m5/fresh-build.json](m5/fresh-build.json).
+
+~~~powershell
+& $python scripts/verify_m5.py
+~~~
+
+**Run log.** The `SUMMARY` query in `scripts/m5_evidence.py` shows the scheduled first and last run, number of runs, Istanbul calendar days, and failed stages by code. The script also prints failure details, per-step latencies and source age measures. Save the measured output after seven consecutive scheduled days.
 
 ~~~powershell
 & $python src/run_pipeline.py --skip-ingest
