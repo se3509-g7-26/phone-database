@@ -1,0 +1,74 @@
+{
+  "raw_mirror": {
+    "linked": 31130,
+    "copied": 0
+  },
+  "run_time": "2026-11-30T09:00Z",
+  "baseline": {
+    "exit_code": 0,
+    "run_id": "669c8c7fd96c447b9cd8f90a66756c06",
+    "log_rows": [
+      [
+        "src/load.py",
+        0
+      ],
+      [
+        "src/clean.py",
+        0
+      ],
+      [
+        "src/validate.py",
+        0
+      ]
+    ],
+    "closing_line": "SUCCESS 669c8c7fd96c447b9cd8f90a66756c06"
+  },
+  "old_file_reloaded": {
+    "gsmarena_id": "13756",
+    "url": "https://m.gsmarena.com/acer_acerone_liquid_s162e4-13756.php",
+    "newer_retrieved_at": "2026-10-09T13:12:26.109302Z",
+    "older_copy_retrieved_at": "2026-10-08T13:12:26.109302Z",
+    "name_before": "Acer Acerone Liquid S162E4",
+    "name_after": "Acer Acerone Liquid S162E4",
+    "current_retrieved_at_after": "2026-10-09T13:12:26.109302Z",
+    "snapshots_before": 1,
+    "snapshots_after": 2,
+    "run": {
+      "exit_code": 0,
+      "run_id": "4e39ddc169c543b0a6a16b73ea5cd252",
+      "log_rows": [
+        [
+          "src/load.py",
+          0
+        ],
+        [
+          "src/clean.py",
+          0
+        ],
+        [
+          "src/validate.py",
+          0
+        ]
+      ],
+      "closing_line": "SUCCESS 4e39ddc169c543b0a6a16b73ea5cd252"
+    },
+    "passed": true
+  },
+  "step_fails": {
+    "injected": "tmp/m5-drills/raw/wikidata/drill_broken.json containing \"{broken\"",
+    "run": {
+      "exit_code": 1,
+      "run_id": "f2b5694aec63417783a7b79249d09f4d",
+      "log_rows": [
+        [
+          "src/load.py",
+          1
+        ]
+      ],
+      "closing_line": "FAILED f2b5694aec63417783a7b79249d09f4d src/load.py (exit 1)"
+    },
+    "database_sha256_before": "887839cebb62e2a519fa2dc22da5232ec5fd0016942f3e2d8cd284f68a7c282a",
+    "database_sha256_after": "887839cebb62e2a519fa2dc22da5232ec5fd0016942f3e2d8cd284f68a7c282a",
+    "passed": true
+  }
+}

@@ -118,7 +118,16 @@ The monitor uses a 36-hour success and gap allowance for ordinary daily jitter. 
 
 **Missed-run demonstration.** After establishing an actual baseline, leave the monitor enabled and disable the pipeline across two daily slots. Save the monitor’s gap and completeness output before re-enabling the pipeline. Save the next scheduled ingest’s GSMArena before-and-after completeness lines and the next monitor output. If the backlog exceeds a batch, capture its decline across subsequent runs. Preserve the missed slots in the evidence and allow seven consecutive days after the interruption. This demonstration remains pending.
 
-**Failure drills.** [The offline suite](../tests/test_pipeline.py) uses disposable landings, databases and logs. The public-endpoint configuration drill expects one ingest record with code 2. The broken JSON drill checks that only load runs and the database bytes stay unchanged. The timeout drill expects 124, and the overlap drill expects 75 with no attempted stage. The backfill drill lands an older observation after a newer value and compares M2/M3 data across repeated runs. The monitor drill uses synthetic schedule rows and a late model fixture to exercise all four alarms and check entity recovery. Its fixture rows are kept separate from the real schedule log. Drill results are pending execution.
+**Failure drills.** [The offline suite](../tests/test_pipeline.py) uses disposable landings, databases and logs. The public-endpoint configuration drill expects one ingest record with code 2. The broken JSON drill checks that only load runs and the database bytes stay unchanged. The timeout drill expects 124, and the overlap drill expects 75 with no attempted stage. The backfill drill lands an older observation after a newer value and compares M2/M3 data across repeated runs. The monitor drill uses synthetic schedule rows and a late model fixture to exercise all four alarms and check entity recovery. Its fixture rows are kept separate from the real schedule log. On 30 November 2026 the whole suite passed on Windows (56 tests), including a drill that runs the runner and the monitor with a cp1252 console.
+
+Two drills were also run on the real archive with `scripts/m5_drills.py`. It hard-links the 15,565 landed responses into `tmp/m5-drills/raw`, so the real `data/raw` is never written, and uses its own database and run log. Results are in [m5/drills.json](m5/drills.json).
+
+- *An old file re-loaded.* A copy of a real page (GSMArena 13756, landed 2026-10-09 13:12 UTC) was landed again with a time one day earlier and a different `<h1>` name, after the newer page had been loaded. The next run exited 0, the phone kept its newer name and `retrieved_at`, and the older copy was added as a second snapshot (1 → 2).
+- *A step that fails.* A broken Wikidata response (`{broken`) was landed. The run log for that run shows one row, `src/load.py` with exit code 1, and nothing after it; the runner printed `FAILED … src/load.py (exit 1)` and exited 1. The database file's SHA-256 was the same before and after.
+
+~~~powershell
+& $python scripts/m5_drills.py
+~~~
 
 **Tag and submission.** Capture the actual monitor output on tag day. Once the schedule and drills are verified and the team has reviewed and committed its work, push the reviewed `m5` tag and submit the repository URL, run-log database, built phone database and course-permitted raw archive. Scheduled evidence, member contributions and submission are pending.
 
