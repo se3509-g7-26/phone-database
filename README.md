@@ -465,16 +465,17 @@ python src/run_pipeline.py --skip-ingest
 python src/monitor.py
 ~~~
 
-The daily Windows schedule targets 02:10 Istanbul time, with an independent
-monitor at 11:10. The exported definitions and installer are in [ops/](ops/).
+The pipeline runs every eight hours with cron, at 06:10, 14:10 and 22:10
+Istanbul time, and an independent monitor runs four hours after each slot. The
+schedule is [ops/crontab.txt](ops/crontab.txt).
 The runner stops at the first failed step and logs its exit code in a separate
 SQLite database. The monitor reports missed runs, incomplete coverage and stale
 source data. See the [M5 runbook](docs/pipeline.md).
 
 ## Status
 
-M5 — pipeline and schedule files prepared. Local execution and scheduled
-evidence are pending.
+M5 — scheduled operation started on 1 December 2026. The run log covers fewer
+than the seven days the spec asks for; see the [M5 runbook](docs/pipeline.md).
 
 ## Team
 
