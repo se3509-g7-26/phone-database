@@ -7,21 +7,21 @@ from pathlib import Path
 import sqlite3
 
 from db import DEFAULT_DB, ROOT, connect, parse_clock, utc_text, utf8_output
-from pipeline_policy import MODEL_WINDOW, SOURCES, SOURCE_WINDOW, source_freshness
+from pipeline_policy import INTERVAL, MODEL_WINDOW, SOURCES, SOURCE_WINDOW, source_freshness
 from run_pipeline import DEFAULT_LOG, STEPS
 
-# The daily job can take several hours; 36h allows ordinary start/finish jitter.
-SUCCESS_AGE = timedelta(hours=36)
-# A gap above 36h means a daily slot was missed outside normal jitter.
-MAX_GAP_HOURS = 36
+# Two intervals: one failed or missed run is tolerated here, two are not.
+SUCCESS_AGE = 2 * INTERVAL
+# One 8h interval plus 2h for a late start; more means that a slot was missed.
+MAX_GAP_HOURS = 10
 # Keep the previous two weeks visible, including a planned recovery exercise.
 GAP_LOOKBACK = timedelta(days=14)
-# Inspect one week of expected daily acquisitions, starting at schedule adoption.
-PERIODS = 7
-# This deployment starts at 02:10 Europe/Istanbul.
-SLOT_OFFSET = timedelta(hours=2, minutes=10) - timedelta(hours=3)
-# The independent monitor starts nine hours after the pipeline.
-SLOT_GRACE = timedelta(hours=9)
+# Inspect one week of expected acquisitions (three a day), starting at schedule adoption.
+PERIODS = 7 * 3
+# Runs start at 06:10, 14:10 and 22:10 Europe/Istanbul (UTC+3), so 03:10 UTC is a slot.
+SLOT_ZERO = datetime(1970, 1, 1, 3, 10, tzinfo=timezone.utc)
+# The independent monitor starts four hours after the pipeline; a run takes about 2h20.
+SLOT_GRACE = timedelta(hours=4)
 
 
 def scheduled_checks(log, now):
@@ -61,7 +61,7 @@ def scheduled_checks(log, now):
 
 
 def slot_for(stamp):
-    return (stamp - SLOT_OFFSET).replace(hour=0, minute=0, second=0, microsecond=0) + SLOT_OFFSET
+    return SLOT_ZERO + (stamp - SLOT_ZERO) // INTERVAL * INTERVAL
 
 
 ENTITY_COVERAGE_SQL = """
@@ -99,14 +99,15 @@ def completeness(con, now, first_attempt, inventory):
     if not first_attempt:
         return False, 'no scheduled acquisition baseline'
     end = slot_for(now - SLOT_GRACE)
-    first = max(slot_for(parse_clock(first_attempt)), end - timedelta(days=PERIODS - 1))
+    first = max(slot_for(parse_clock(first_attempt)), end - (PERIODS - 1) * INTERVAL)
+    step = int(INTERVAL.total_seconds())
     missing_slots = []
     if end >= first:
         missing_slots = con.execute("""
             WITH RECURSIVE calendar(period) AS (
                 VALUES (?)
                 UNION ALL
-                SELECT period + 86400 FROM calendar WHERE period < ?
+                SELECT period + ? FROM calendar WHERE period < ?
             ), expected(source) AS (
                 VALUES (?), (?), (?)
             )
@@ -116,11 +117,11 @@ def completeness(con, now, first_attempt, inventory):
                 SELECT 1 FROM raw_file
                 WHERE source = expected.source
                   AND retrieved_at >= strftime('%Y-%m-%dT%H:%M:%f000Z', period, 'unixepoch')
-                  AND retrieved_at < strftime('%Y-%m-%dT%H:%M:%f000Z', period + 86400, 'unixepoch')
+                  AND retrieved_at < strftime('%Y-%m-%dT%H:%M:%f000Z', period + ?, 'unixepoch')
                   AND retrieved_at <= ?
             )
             ORDER BY period, expected.source
-        """, (int(first.timestamp()), int(end.timestamp()), *SOURCES, utc_text(now))).fetchall()
+        """, (int(first.timestamp()), step, int(end.timestamp()), *SOURCES, step, utc_text(now))).fetchall()
     if not inventory:
         return False, f'no current catalog inventory; missing source slots={len(missing_slots)}'
     missing = missing_entities(con, inventory, '', '', utc_text(now))
@@ -130,7 +131,7 @@ def completeness(con, now, first_attempt, inventory):
     examples = ', '.join(f'{row[0]}Z/{row[1]}' for row in missing_slots[:3])
     return not (missing_slots or missing), (
         f'missing models={missing_ids}/{len(inventory["gsmarena"])}; '
-        f'missing Wikimedia entities {wiki_detail}; missing daily source slots={len(missing_slots)}'
+        f'missing Wikimedia entities {wiki_detail}; missing 8-hour source slots={len(missing_slots)}'
         + (f' ({examples})' if examples else '')
     )
 

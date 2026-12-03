@@ -1,6 +1,6 @@
 """Offline M5 drills. All subprocesses and injections use disposable paths."""
 from contextlib import closing, redirect_stdout
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import json
@@ -10,12 +10,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'scripts')]
 from checks import STAMP, fixture, write_landed
 from db import connect, parse_clock, utc_text
-from monitor import monitor
+import ingest
+from monitor import SLOT_GRACE, monitor, scheduled_checks, slot_for
+from pipeline_policy import GONE_BUDGET, INTERVAL
 from run_pipeline import SCHEMA, STEPS, pipeline_lock
 from verify_m3 import digest
 
@@ -162,6 +165,108 @@ class PipelineDrills(unittest.TestCase):
         self.assertIn('ALARM gaps', result.getvalue())
         self.assertIn('missing models=0/2', result.getvalue())
         self.assertIn('ALARM freshness', result.getvalue())
+
+
+class ScheduleAndCatalog(unittest.TestCase):
+    """The committed schedule, the monitor's slots and pages that disappear."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.log = self.root / 'pipeline_log.db'
+
+    def record(self, *stamps):
+        with closing(connect(self.log, create=True)) as con, con:
+            con.execute(SCHEMA)
+            con.executemany('INSERT INTO pipeline_run VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                            [(utc_text(stamp), utc_text(stamp), step, utc_text(stamp),
+                              utc_text(stamp), 0, 'scheduled', '')
+                             for stamp in stamps for step in STEPS])
+
+    def results(self, now):
+        _, checks = scheduled_checks(self.log, now)
+        return {name: ok for name, ok, _ in checks}
+
+    def test_crontab_hours_match_the_monitor_slots(self):
+        lines = (ROOT / 'ops' / 'crontab.txt').read_text(encoding='utf-8').splitlines()
+        istanbul = timezone(timedelta(hours=3))
+
+        def starts(script):
+            line, = (line for line in lines if script in line and not line.startswith('#'))
+            minute, hours = line.split()[:2]
+            return [datetime(2026, 12, 2, int(hour), int(minute), tzinfo=istanbul)
+                    for hour in hours.split(',')]
+
+        runs, checks = starts('src/run_pipeline.py --scheduled'), starts('src/monitor.py')
+        self.assertEqual(timedelta(days=1) / INTERVAL, len(runs))
+        for run in runs:
+            self.assertEqual(run, slot_for(run))
+            self.assertEqual(run, slot_for(run + INTERVAL - timedelta(seconds=1)))
+        for check in checks:
+            self.assertEqual(check - SLOT_GRACE, slot_for(check))
+        self.assertEqual(len(runs), len(checks))
+
+    def test_one_missed_slot_is_a_gap_and_two_lose_the_last_success(self):
+        start = datetime(2026, 12, 1, 19, 10, 1, tzinfo=timezone.utc)
+        self.record(start)
+        self.assertEqual({'last success': True, 'gaps': True}, self.results(start + SLOT_GRACE))
+        self.assertEqual({'last success': True, 'gaps': False},
+                         self.results(start + INTERVAL + SLOT_GRACE))
+        self.assertEqual({'last success': False, 'gaps': False},
+                         self.results(start + 2 * INTERVAL + SLOT_GRACE))
+        # The next run recovers, and the gap stays visible.
+        self.record(start + 3 * INTERVAL)
+        self.assertEqual({'last success': True, 'gaps': False},
+                         self.results(start + 3 * INTERVAL + SLOT_GRACE))
+
+    def test_runs_on_time_raise_no_gap(self):
+        start = datetime(2026, 12, 1, 19, 10, 1, tzinfo=timezone.utc)
+        self.record(*(start + n * INTERVAL for n in range(6)))
+        self.assertEqual({'last success': True, 'gaps': True},
+                         self.results(start + 5 * INTERVAL + SLOT_GRACE))
+
+    def catalog(self, models, gone):
+        """Run one bounded GSMArena ingestion against a catalog held in memory."""
+        links = ''.join(f'<a href="phone-{n}.php">x</a>' for n in models)
+        pages = {'makers.php3': '<a href="brand-phones-1.php">Brand</a>',
+                 'brand-phones-1.php': links}
+        missing = {f'phone-{n}.php' for n in gone}
+
+        def get(url, **options):
+            name = url.rsplit('/', 1)[-1]
+            status = 404 if name in missing else 200
+            body = pages.get(name, '<h1>Phone</h1><td data-spec="price">1 EUR</td>')
+            return Mock(status_code=status, ok=status < 400, url=url, content=body.encode(),
+                        headers={'Content-Type': 'text/html'})
+
+        collector = ingest.Collector('tests', 0, 1, 0)
+        self.addCleanup(collector.session.close)
+        collector.session.get = get
+        output = io.StringIO()
+        with patch.object(ingest, 'RAW', self.root / 'raw'), redirect_stdout(output):
+            count = ingest.ingest_gsm(collector, 420, None, run_time=parse_clock(STAMP),
+                                      coverage={})
+        inventory = json.loads((self.root / 'discovery' / 'm5_active_models.json').read_bytes())
+        return count, inventory, output.getvalue()
+
+    def test_a_listed_page_that_is_gone_does_not_stop_the_run(self):
+        count, inventory, output = self.catalog((1, 2, 3), gone={2})
+        self.assertEqual(2, count)
+        self.assertEqual(['1', '3'], inventory['ids'])
+        self.assertEqual(['2'], inventory['unavailable_ids'])
+        self.assertIn('WARN GSMArena listed model unavailable', output)
+        self.assertIn('0 missing / 2 discoverable; 1 listed but unavailable', output)
+        landed = {json.loads(path.read_bytes())['url'].rsplit('/', 1)[-1]
+                  for path in (self.root / 'raw' / 'gsmarena').glob('*.meta.json')}
+        self.assertIn('phone-3.php', landed)
+        self.assertNotIn('phone-2.php', landed)
+
+    def test_many_gone_pages_still_fail(self):
+        models = range(1, GONE_BUDGET + 3)
+        with self.assertRaisesRegex(ingest.IngestError, 'check the catalog'):
+            self.catalog(models, gone=set(models))
+        self.assertFalse((self.root / 'discovery' / 'm5_active_models.json').exists())
 
 
 if __name__ == '__main__':

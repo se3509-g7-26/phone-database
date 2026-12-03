@@ -28,8 +28,8 @@ from dotenv import load_dotenv
 
 from db import parse_clock, retrieval_clock, utc_text
 from pipeline_policy import (
-    CATALOG_PAGE_BUDGET, MODEL_BUDGET, MODEL_WINDOW, SOURCE_WINDOW, SOURCES,
-    WIKIDATA_PAGE_BUDGET, WIKIPEDIA_ARTICLE_BUDGET,
+    CATALOG_PAGE_BUDGET, GONE_BUDGET, MODEL_BUDGET, MODEL_WINDOW, SOURCE_WINDOW,
+    SOURCES, WIKIDATA_PAGE_BUDGET, WIKIPEDIA_ARTICLE_BUDGET,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +46,10 @@ MODEL = re.compile(r"^.+-(\d+)\.php$", re.I)
 
 class IngestError(RuntimeError):
     pass
+
+
+class PageGone(IngestError):
+    """The source says explicitly that this page does not exist (404 or 410)."""
 
 
 def anchors(html: bytes, base: str, selector: str) -> set[str]:
@@ -149,6 +153,8 @@ class Collector:
                 print(f"[{source}] HTTP {response.status_code}; retrying in {pause}s", flush=True)
                 time.sleep(pause)
                 continue
+            if response.status_code in (404, 410):
+                raise PageGone(f"{source}: HTTP {response.status_code}: {response.url}")
             if not response.ok:
                 raise IngestError(f"{source}: HTTP {response.status_code}: {response.url}")
             body = response.content
@@ -294,25 +300,37 @@ def ingest_gsm(c: Collector, max_models: int | None,
     first = sum(gsm_id(url) in linked for url in ordered)
     print(f"GSMArena: fetching {first} Wikidata-linked models first", flush=True)
     chosen = ordered[:max_models] if max_models else ordered
+    gone: set[str] = set()
     for number, url in enumerate(chosen, 1):
         if bounded:
-            c.fetch("gsmarena", url, check=check_model)
+            try:
+                c.fetch("gsmarena", url, check=check_model)
+            except PageGone as exc:
+                # A listed page that no longer exists would stay first in the
+                # queue and stop every later run at the same place.
+                gone.add(gsm_id(url))
+                print(f"WARN GSMArena listed model unavailable: {exc}", flush=True)
+                if len(gone) > GONE_BUDGET:
+                    raise IngestError(f"GSMArena: more than {GONE_BUDGET} listed models "
+                                      "are unavailable; check the catalog") from exc
         else:
             check_model(c.fetch("gsmarena", url))
         if number % 100 == 0:
             print(f"GSMArena: fetched {number}/{len(chosen)} model details", flush=True)
     if bounded:
         absent.difference_update(map(gsm_id, chosen))
-        print(f"GSMArena completeness after: {len(absent)} missing / {len(by_id)} discoverable")
+        active = by_id.keys() - gone
+        print(f"GSMArena completeness after: {len(absent)} missing / {len(active)} "
+              f"discoverable; {len(gone)} listed but unavailable")
         if absent:
             print(f"WARN GSMArena catch-up backlog: {len(absent)} model IDs pending next run")
         checkpoint = inventory / "m5_active_models.json"
         temp = checkpoint.with_suffix(".tmp")
-        temp.write_text(json.dumps({"run_time": utc_text(run_time), "ids": sorted(by_id),
-                                    **(coverage or {})}),
+        temp.write_text(json.dumps({"run_time": utc_text(run_time), "ids": sorted(active),
+                                    "unavailable_ids": sorted(gone), **(coverage or {})}),
                         encoding="utf-8")
         temp.replace(checkpoint)
-    return len(chosen)
+    return len(chosen) - len(gone)
 
 
 def check_model(html):
