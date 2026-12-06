@@ -472,10 +472,26 @@ The runner stops at the first failed step and logs its exit code in a separate
 SQLite database. The monitor reports missed runs, incomplete coverage and stale
 source data. See the [M5 runbook](docs/pipeline.md).
 
+## Serving layer (M6)
+
+`serving_phone` has one row per canonical catalog model in the M4 Android
+cohort. It serves brand mean EUR catalog prices, annual coverage, and
+model-level RAM and price pairs. See the [design and diagram](docs/design.md).
+
+~~~sh
+python src/run_pipeline.py --skip-ingest
+python src/measure.py
+~~~
+
+The runner rebuilds the core and serving layers from local landed data, then
+validates them. The measurement command reports size, growth, query plans,
+timings, and agreement with the cleaned core.
+
 ## Status
 
-M5 — scheduled operation started on 1 December 2026. The run log covers fewer
-than the seven days the spec asks for; see the [M5 runbook](docs/pipeline.md).
+M6 — serving layer built by the pipeline locally since 6 December 2026.
+The design and measurements are in [docs/design.md](docs/design.md).
+The M5 schedule and its operational evidence are in the [runbook](docs/pipeline.md).
 
 ## Team
 

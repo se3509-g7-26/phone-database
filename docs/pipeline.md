@@ -8,7 +8,9 @@ flowchart LR
     Ingest --> Raw[Landed responses and metadata]
     Raw --> Load --> Store[SQLite source tables]
     Store --> Clean --> Cleaned[SQLite cleaned layer]
+    Cleaned --> BuildServing[Build serving layer] --> Serving[SQLite serving table]
     Cleaned --> Validate
+    Serving --> Validate
     Runner --> Log[Separate SQLite run log]
     Log --> Monitor
     Cleaned --> Monitor
@@ -21,7 +23,8 @@ flowchart LR
 | `ingest.py` | Public sources and landed metadata | Immutable responses and retrieval metadata, plus a discovery inventory. Interrupted publication can finish on the next ingestion. |
 | `load.py` | Landed bodies and sidecars from all three sources | M2 source tables and quarantine in `data/phones.db`. Rebuild from the landed files. |
 | `clean.py` | M2 tables and versioned CSV mappings | M3 tables and views, rebuilt in one transaction from all available observations. |
-| `validate.py` | M2 and M3 tables, run clock and previous volume | STOP, WARN, INFO and PASS lines in the validation step record. A STOP yields a nonzero exit. |
+| `build_serving.py` | Current cleaned model observations | Rebuilds `serving_phone` in one transaction. A failed rebuild rolls back to the previous serving table. |
+| `validate.py --serving` | M2, M3 and M6 tables, run clock and previous volume | STOP, WARN, INFO and PASS lines in the validation step record. A STOP yields a nonzero exit. |
 | `monitor.py` | Run log, main database and discovery inventory | Four independent checks. Both databases are opened read-only. |
 
 ## Design
@@ -111,7 +114,7 @@ crontab -l
 
 *Why every eight hours.* The spec asks for at least one run a day, matched to the source's cadence. All three sources change continuously, and a scheduled run takes about two hours, so a run every eight hours stays well clear of the next one. Three runs a day also spread the model refresh over smaller batches (420 pages) and shorten the time between a source change and the database. The interval is defined once, in `src/pipeline_policy.py`, and the ingest, validation and monitor thresholds are derived from it.
 
-The monitor allows two intervals (16 hours) since the last four-stage scheduled success, and a 10-hour gap between consecutive runs: one interval plus two hours for a late start. It checks the last 21 acquisition slots (seven days) after a four-hour grace period and reports gaps from the last 14 days. It compares the latest inventory from all three sources against loaded entities. GSMArena entity freshness uses 14 days, and Wikimedia entities use 16 hours. An ALARM gives exit 1, and the output is kept in `logs/monitor.log`.
+The monitor allows two intervals (16 hours) since the last complete scheduled success, and a 10-hour gap between consecutive runs: one interval plus two hours for a late start. A complete M6 run includes the serving build. It checks the last 21 acquisition slots (seven days) after a four-hour grace period and reports gaps from the last 14 days. It compares the latest inventory from all three sources against loaded entities. GSMArena entity freshness uses 14 days, and Wikimedia entities use 16 hours. An ALARM gives exit 1, and the output is kept in `logs/monitor.log`.
 
 The Windows definitions from Oğuzhan Karacan's `Surface` (daily at 02:10, [task_scheduler.xml](../ops/task_scheduler.xml), [monitor_task_scheduler.xml](../ops/monitor_task_scheduler.xml) and [install_m5_tasks.ps1](../ops/install_m5_tasks.ps1)) were exported but never started. They describe the earlier daily design and are not the schedule that produced the evidence below.
 

@@ -9,10 +9,11 @@ import clean_config as cfg
 from clean import numeric
 from db import DEFAULT_DB, connect, parse_clock, utc_text
 from pipeline_policy import SOURCE_WINDOW, SOURCES, source_freshness
+from serving_checks import check_serving
 
 
 def validate(database=DEFAULT_DB, *, verbose=True, run_time=None, rows_added=None,
-             typical=None, offline=False):
+             typical=None, offline=False, serving=False):
     con = connect(database, read_only=True)
     checks = []
 
@@ -89,6 +90,8 @@ def validate(database=DEFAULT_DB, *, verbose=True, run_time=None, rows_added=Non
         result('model to Wikidata identity unambiguous', links == 0, str(links) + ' models have multiple QIDs; no automatic merge', 'INFO')
         # M2 does not contain source-verified market/configuration/launch evidence.
         result('launch MSRP evidence available', False, 'catalog prices only; no verified launch/configuration/market linkage', 'INFO')
+        if serving:
+            check_serving(con, result)
     except Exception as exc:
         result('validation executable', False, str(exc))
     finally:
@@ -103,6 +106,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--db', type=Path, default=DEFAULT_DB)
     parser.add_argument('--run-time', type=parse_clock, default=os.environ.get('PHONE_PIPELINE_TIME'))
+    parser.add_argument('--serving', action='store_true', help='Also check the materialized M6 cohort')
     args = parser.parse_args()
     try:
         rows = os.environ.get('PHONE_PIPELINE_ROWS_ADDED', '')
@@ -110,7 +114,7 @@ def main():
         checks = validate(args.db, run_time=args.run_time or datetime.now(timezone.utc),
                           rows_added=int(rows) if rows else None,
                           typical=float(typical) if typical else None,
-                          offline=os.environ.get('PHONE_PIPELINE_OFFLINE') == '1')
+                          offline=os.environ.get('PHONE_PIPELINE_OFFLINE') == '1', serving=args.serving)
         return int(any(level == 'STOP' for level, _, _ in checks))
     except Exception as exc:
         print('STOP  database accessible  ' + str(exc))

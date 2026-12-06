@@ -1,4 +1,4 @@
-"""Run the M5 stages as isolated processes with durable step results."""
+"""Run the pipeline stages as isolated processes with durable step results."""
 import argparse
 from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timezone
@@ -15,8 +15,9 @@ from db import DEFAULT_DB, ROOT, connect, parse_clock, utc_text, utf8_output
 
 DATA = ROOT / 'data'
 DEFAULT_LOG = DATA / 'pipeline_log.db'
-STEPS = ('src/ingest.py', 'src/load.py', 'src/clean.py', 'src/validate.py')
-TIMEOUTS = (21600, 5400, 1800, 900)
+INGEST, LOAD, CLEAN, BUILD, VALIDATE = STEPS = (
+    'src/ingest.py', 'src/load.py', 'src/clean.py', 'src/build_serving.py', 'src/validate.py')
+TIMEOUTS = (21600, 5400, 1800, 900, 900)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pipeline_run (
     run_id TEXT NOT NULL,
@@ -87,11 +88,15 @@ def run(args):
     env = dict(os.environ, PHONE_PIPELINE_TIME=utc_text(args.run_time),
                PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1')
     run_id = uuid4().hex
+    build_options = ['--db', str(database)]
+    if args.serving_drill:
+        build_options.extend(['--drill', args.serving_drill])
     commands = [
         ['--scheduled-ingest', '--raw', str(raw)],
         ['--db', str(database), '--raw', str(raw)],
         ['--db', str(database)],
-        ['--db', str(database)],
+        build_options,
+        ['--db', str(database), '--serving'],
     ]
     lock = database.with_name('pipeline.lock') if database == DEFAULT_DB else database.with_suffix('.lock')
     with ExitStack() as locks:
@@ -104,19 +109,19 @@ def run(args):
                 WHERE l.step = ? AND v.step = ? AND l.exit_code = 0 AND v.exit_code = 0
                   AND l.trigger = 'scheduled' AND l.run_time < ?
                 ORDER BY l.run_time DESC LIMIT 14
-            """, (STEPS[1], STEPS[3], env['PHONE_PIPELINE_TIME']))
+            """, (LOAD, VALIDATE, env['PHONE_PIPELINE_TIME']))
             additions = [volume(row['detail']) for row in historical]
             typical = [value for value in additions if value is not None and value > 0]
             env['PHONE_PIPELINE_TYPICAL'] = str(median(typical)) if typical else ''
             env['PHONE_PIPELINE_OFFLINE'] = str(int(args.skip_ingest))
             for step, options, default_timeout in zip(STEPS, commands, TIMEOUTS):
-                if args.skip_ingest and step == STEPS[0]:
+                if args.skip_ingest and step == INGEST:
                     continue
                 print(f'RUN {run_id} {step}', flush=True)
                 started = utc_text(datetime.now(timezone.utc))
                 code, detail = run_step([sys.executable, step, *options],
                                         args.timeout or default_timeout, env)
-                if step == STEPS[1] and code == 0:
+                if step == LOAD and code == 0:
                     added = volume(detail)
                     if added is not None:
                         env['PHONE_PIPELINE_ROWS_ADDED'] = str(added)
@@ -152,6 +157,8 @@ def main():
     parser.add_argument('--raw', type=Path, default=DATA / 'raw')
     parser.add_argument('--log', type=Path, default=DEFAULT_LOG)
     parser.add_argument('--timeout', type=float, help='Override all step timeouts in seconds')
+    parser.add_argument('--serving-drill', choices=('drop', 'swap', 'snapshot', 'amount', 'coverage'),
+                        help='Inject a validation fault in a disposable offline database')
     args = parser.parse_args()
     if args.timeout is not None:
         import math
@@ -159,6 +166,9 @@ def main():
             parser.error('--timeout must be positive and finite')
     if args.scheduled and (args.skip_ingest or args.run_time is not None):
         parser.error('scheduled runs must ingest and use the current time')
+    if args.serving_drill and (not args.skip_ingest or args.db.resolve() == DEFAULT_DB.resolve()
+                               or args.log.resolve() == DEFAULT_LOG.resolve()):
+        parser.error('--serving-drill requires --skip-ingest and separate scratch --db and --log paths')
     args.run_time = args.run_time or datetime.now(timezone.utc)
     try:
         return run(args)

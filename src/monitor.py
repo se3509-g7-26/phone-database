@@ -36,10 +36,10 @@ def scheduled_checks(log, now):
                 SELECT MIN(run_time) AS run_time
                 FROM pipeline_run
                 WHERE trigger = 'scheduled' AND run_time <= ? AND finished_at <= ?
-                  AND step IN (?, ?, ?, ?)
-                GROUP BY run_id HAVING COUNT(*) = 4 AND SUM(exit_code <> 0) = 0
+                  AND step IN (SELECT value FROM json_each(?))
+                GROUP BY run_id HAVING COUNT(*) = ? AND SUM(exit_code <> 0) = 0
             )
-        """, (stamp, stamp, *STEPS)).fetchone()[0]
+        """, (stamp, stamp, json.dumps(STEPS), len(STEPS))).fetchone()[0]
         gap = con.execute("""
             WITH runs AS (
                 SELECT DISTINCT run_time FROM pipeline_run
@@ -55,7 +55,7 @@ def scheduled_checks(log, now):
     trailing = not last_attempt or now - parse_clock(last_attempt) > timedelta(hours=MAX_GAP_HOURS)
     gap_detail = f'{gap[0]} → {gap[1]}' if gap else f'last attempt={last_attempt or "none"}'
     return first, (
-        ('last success', recent, f'last four-stage scheduled success={latest or "none"}'),
+        ('last success', recent, f'last complete scheduled success={latest or "none"}'),
         ('gaps', not gap and not trailing, gap_detail),
     )
 
