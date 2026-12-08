@@ -75,17 +75,25 @@ def compare_answers(con):
     print(f'Q3 core = serving: {len(core_pairs)} paired models')
 
 
+# Growth is measured over the most recent week of landings, which the eight-hour
+# schedule produced. The whole span since M1 would include the seven weeks before
+# scheduling started, when nothing was landed, and understate the rate.
+GROWTH_DAYS = 7
+
+
 def growth(con, count):
-    first, last, days = con.execute("""
-        SELECT date(MIN(retrieved_at)), date(MAX(retrieved_at)),
-               CAST(julianday(date(MAX(retrieved_at))) - julianday(date(MIN(retrieved_at))) AS INTEGER) + 1
+    last, added = con.execute("""
+        SELECT MAX(retrieved_at),
+               (SELECT COUNT(*) FROM specification
+                WHERE retrieved_at > strftime('%Y-%m-%dT%H:%M:%fZ', (SELECT MAX(retrieved_at) FROM specification),
+                                              '-' || :days || ' days'))
         FROM specification
-    """).fetchone()
-    if not days:
-        print('Growth: no specification retrievals')
+    """, {'days': GROWTH_DAYS}).fetchone()
+    if not last or not added:
+        print(f'Growth: no specification rows landed in the last {GROWTH_DAYS} days')
         return
-    rate = count / days
-    print(f'Growth: specification, {first} to {last} UTC inclusive ({days} days), '
+    rate = added / GROWTH_DAYS
+    print(f'Growth: specification, {added:,} rows landed in the {GROWTH_DAYS} days before {last[:16]}Z, '
           f'{rate:,.2f} rows/day; {99 * count / rate:,.0f} more days to 100x at this rate')
 
 
@@ -132,6 +140,10 @@ def measure(database):
         growth(con, counts['specification'])
         print('Snapshot changes (raw field, successive pairs, changed pairs, GSMArena IDs):')
         for row in con.execute((QUERIES / 'm6_history.sql').read_text(encoding='utf-8')):
+            print(' ', *row)
+        print('Cleaned value changes (value, successive pairs, changed pairs, changed in serving_phone):')
+        for row in con.execute((QUERIES / 'm6_cleaned_changes.sql').read_text(encoding='utf-8'),
+                               {'currency': COHORT['currency'], 'flags': json.dumps(COHORT['flags'])}):
             print(' ', *row)
         print('Reviewed identity aliases:', counts['phone_identity_map'])
         print('Cohort policy:', json.dumps(COHORT, sort_keys=True))
