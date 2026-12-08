@@ -69,17 +69,17 @@ All three questions use the same model-level observation and group by brand or a
 
 ## 3. History
 
-All three questions describe the catalog as observed in the latest available snapshots. Corrections can therefore change a previously printed cohort result after a rebuild.
+All three questions describe the catalog as observed in the latest available snapshots. Corrections can therefore change a previously printed cohort result after a rebuild. The question for each attribute is whether last month's answer should change if the value changed tomorrow; the evidence below shows what the source actually changed in its first week of scheduled re-reads.
 
 | Attribute | Policy | Reason |
 | --- | --- | --- |
-| Model name | Type 1 | Use the latest published spelling for the same model ID. |
-| Brand | Type 1 | Derive the brand from the current name prefix, matching M4. A corrected prefix moves the model to the corrected brand. |
-| Announcement year | Type 1 | Use the source's corrected announcement cohort. |
-| OS family | Type 1 | Use the current cleaned OS mapping to evaluate cohort membership. |
-| EUR catalog amount | Type 1 | Answers describe the latest catalog amount. Landed snapshots preserve prior observed amounts. |
-| RAM and storage | Type 1 | Use the current unambiguous configuration text for the same model. |
-| Display size | Type 1 | Use the latest parsed measurement for the same model. |
+| Model name | Type 1 | Use the latest published spelling for the same model ID. No name changed in 6,611 re-read pairs. |
+| Brand | Type 1 | Derive the brand from the current name prefix, matching M4. A corrected prefix moves the model to the corrected brand. No brand prefix changed. |
+| Announcement year | Type 1 | Use the source's corrected announcement cohort. The 17 text changes only appended a release date; the parsed year changed in none. |
+| OS family | Type 1 | Use the current cleaned OS mapping to evaluate cohort membership. The 193 text changes were newer upgrade versions ("upgradable to iOS 27" → "27.2"); the mapped family changed in none. |
+| EUR catalog amount | Type 1 | The questions ask for the current listed price, and the source's price is a shop quote, not a launch price, so a newer quote should replace the older one. 44 cleaned EUR amounts changed, 15 of them in the cohort. Every earlier amount stays in `phone_snapshot` and `specification_clean`, so a type 2 price can be built from the core if a question needs the price as of a date. |
+| RAM and storage | Type 1 | Use the current unambiguous configuration text for the same model. The 8 text changes added configurations to models that already had several, which the single-pair rule does not use; no cleaned value changed. |
+| Display size | Type 1 | Use the latest parsed measurement for the same model. The 5 text changes recomputed the area and screen-to-body ratio; the size in inches changed in none. |
 | Retrieval timestamp | Type 1 | Identifies the latest observation used by this rebuild. Earlier timestamps are preserved in the core snapshots. |
 | Coverage, price and pair indicators | Derived each rebuild | They follow the current observations and the documented cohort rules. |
 
@@ -87,7 +87,23 @@ All three questions describe the catalog as observed in the latest available sna
 
 [m6_history.sql](../sql/queries/m6_history.sql) compares successive raw observations for each ID, including transitions between an absent field and a reported value. The comparison uses ordered arrays so repeated cells are visible. The full result is in the measurement output. A model with a single usable snapshot gives no before-and-after evidence. An observed text change establishes what had changed by the next retrieval. The effective date and reason require separate source evidence.
 
-The landed extract has four successive snapshot pairs. None shows a change in the audited fields, and the reviewed identity map has zero aliases. The limited repeat coverage supports a current-observation design for these questions. It leaves identity reuse and longer-term attribute stability open.
+The schedule re-reads 420 models every eight hours, so by 8 December 2026 the core held 21,601 snapshots of 14,990 models: 6,611 pairs of successive snapshots of the same model, most of them an October M1 page and a December page. Two queries compare them, both printed by `measure.py`:
+
+- [m6_history.sql](../sql/queries/m6_history.sql) compares the raw text of each field, below.
+- [m6_cleaned_changes.sql](../sql/queries/m6_cleaned_changes.sql) compares the cleaned values the serving table uses, with the same flags and currency as the build.
+
+| Field | Raw text changed | Cleaned value changed | Changed in `serving_phone` | What changed |
+| --- | ---: | ---: | ---: | --- |
+| name, brand | 0 | 0 | 0 | — |
+| announcement year | 17 | 0 | 0 | ". Released 2021, July" appended to the announcement date |
+| OS | 193 | 0 | 0 | the newest upgrade version, e.g. "iOS 15, upgradable to iOS 27" → "… 27.2" |
+| price | 229 | 44 | 15 | shop prices, e.g. "$ 158.99 / € 168.99 / £ 144.00" → "$ 169.99 / € 161.90 / £ 159.00" |
+| RAM and storage | 8 | 0 | 0 | a configuration added to the list |
+| display | 5 | 0 | 0 | area and screen-to-body ratio recomputed |
+
+Most raw price changes are in cells that list several currencies. M3 leaves those unresolved, so the change never reaches a cleaned EUR amount. The reverse also happens: GSMArena 13804's "About 2300 EUR" became "$ 2,699.00 / € 2,299.00 / £ 1,999.00", so its EUR amount left the cleaned layer. A changed cleaned price can therefore be a price that appeared or disappeared, not only a new amount. The 15 cohort changes did move the answers: between the 6 December build on the M1 archive and 8 December, Q1's Sony mean went from EUR 256.455 (145 priced models) to EUR 252.014 (144), and Xiaomi's from 283.154 (375) to 282.906 (378). For a question about the current listed price that is the intended behaviour, and the change is visible because the core keeps every snapshot. The reviewed identity map has zero aliases.
+
+A change is dated by the snapshot that first saw it, not by when the source made it. The error is bounded by the time since the previous snapshot of that model: up to eight weeks for an October page re-read in December, and about 12 days (14 at most) once the rotation has re-read every model.
 
 ```sql
 WITH repeated AS (
@@ -126,21 +142,21 @@ A change confirmed as a correction stays with the same ID. A confirmed reuse of 
 
 ### Size, growth, plans and timings
 
-The fresh offline build is 279,486,464 bytes. The largest tables are `specification` and `specification_clean`, with 598,283 rows each. The initial capture landed a mean of 199,427.67 specification cells per UTC day over its three calendar days. Sustaining that rate would put the largest table at 100 times its size after another 297 days. This is a capture-rate scenario. The archive covers the initial crawl, so the result gives no estimate of steady scheduled acquisition.
+On 8 December 2026 the database is 411,312,128 bytes. The largest tables are `specification` and `specification_clean`, with 868,683 rows each; `serving_phone` has 1,625. In the seven days before the last landing (7 December, 21:06 UTC) the schedule landed 270,400 specification rows, 38,629 a day: about 17,000 per eight-hour run, because each run re-reads 420 model pages of about 40 cells. The week includes the two runs missed on purpose on 2 December and one run that failed on a Wikidata timeout on 6 December, so a full week of 21 runs is closer to 51,000 rows a day. At the measured rate the largest table reaches 100 times its size in 2,226 more days, about six years; at 51,000 a day, in about four and a half. The rate stays flat as long as the model budget does, because it depends on pages re-read, not on catalog growth. `serving_phone` does not grow with the run count at all: it has one row per current model.
 
 | Question | SQLite plan | Median of five after warm-up | What it does |
 | --- | --- | ---: | --- |
-| Q1 | `SCAN serving_phone \| USE TEMP B-TREE FOR GROUP BY` | 0.771 ms | Reads all models and groups them by brand. |
-| Q2 | `SCAN serving_phone \| USE TEMP B-TREE FOR GROUP BY` | 1.307 ms | Reads all models and groups them by brand and year. |
-| Q3 | `SCAN serving_phone` | 0.939 ms | Scans model-key order and filters by the stored pair counter. |
+| Q1 | `SCAN serving_phone \| USE TEMP B-TREE FOR GROUP BY` | 0.503 ms | Reads all models and groups them by brand. |
+| Q2 | `SCAN serving_phone \| USE TEMP B-TREE FOR GROUP BY` | 1.074 ms | Reads all models and groups them by brand and year. |
+| Q3 | `SCAN serving_phone` | 0.671 ms | Scans model-key order and filters by the stored pair counter. |
 
 The core and serving versions agree on all three outputs. Q1's four brand means are printed below. Q2 returns 61 observed brand-years, 27 below the threshold. Q3 returns 560 complete pairs. The plans and timings cover the SQL query and retrieval of all its rows.
 
 ### Indexes and storage
 
-The serving table has its integer primary key and zero secondary indexes. The three queries scan the table, and each takes under 1.4 ms on this build. The inherited core indexes support normalized tables and do not appear in these serving plans.
+The serving table has its integer primary key and zero secondary indexes. The three queries scan the table, and each takes under 1.1 ms on this build. The inherited core indexes support normalized tables and do not appear in these serving plans.
 
-SQLite fits the current 1,625-row serving table and keeps builds and queries in the pipeline's existing database. A scratch table with the same serving schema and 162,500 synthetic rows occupied 13,987,840 bytes. Q2 used the same grouping plan and took about 145 ms. The scratch copy repeats the observed distribution and coverage flags for timing. If annual coverage starts running on every dashboard request at that size, first benchmark a brand-year summary with additive counts. Consider a columnar store once several recurring queries need to scan much larger fact tables.
+SQLite fits the current 1,625-row serving table and keeps builds and queries in the pipeline's existing database. A scratch table with the same serving schema and 162,500 synthetic rows occupied 13,963,264 bytes. Q2 used the same grouping plan and took about 139 ms. The scratch copy repeats the observed distribution and coverage flags for timing. If annual coverage starts running on every dashboard request at that size, first benchmark a brand-year summary with additive counts. Consider a columnar store once several recurring queries need to scan much larger fact tables.
 
 ### Table or view
 
@@ -149,55 +165,64 @@ Consumers should read after the runner reports success. The serving table is com
 
 ### Measurement output
 
+From the scheduled database on 8 December 2026, 04:17 Istanbul time (SQLite 3.46.1, Linux); it is replaced by the output from a fresh `--skip-ingest` build on the day we tag.
+
 ~~~text
-SQLite 3.53.4 | phones.db: 279,486,464 bytes
-  article_revision              1,806 rows
+SQLite 3.46.1 | phones.db: 411,312,128 bytes
+  article_revision              2,522 rows
   currency_map                      7 rows
   field_rule_map                    6 rows
   os_category_map                  43 rows
-  phone                        14,877 rows
-  phone_clean                  14,877 rows
+  phone                        14,990 rows
+  phone_clean                  14,990 rows
   phone_identity_map                0 rows
-  phone_item_link               2,566 rows
-  phone_snapshot               14,881 rows
-  quarantine                       11 rows
-  raw_file                     15,565 rows
+  phone_item_link               2,582 rows
+  phone_snapshot               21,601 rows
+  quarantine                      159 rows
+  raw_file                     29,451 rows
   serving_phone                 1,625 rows
-  specification               598,283 rows
-  specification_clean         598,283 rows
-  wikidata_item                 2,539 rows
-  wikipedia_article             1,806 rows
+  specification               868,683 rows
+  specification_clean         868,683 rows
+  wikidata_item                 2,554 rows
+  wikipedia_article             1,825 rows
   Serving secondary indexes: none
-Growth: specification, 2026-10-09 to 2026-10-11 UTC inclusive (3 days), 199,427.67 rows/day; 297 more days to 100x at this rate
+Growth: specification, 270,400 rows landed in the 7 days before 2026-12-07T21:06Z, 38,628.57 rows/day; 2,226 more days to 100x at this rate
 Snapshot changes (raw field, successive pairs, changed pairs, GSMArena IDs):
-  brand 4 0 None
-  displaysize 4 0 None
-  internalmemory 4 0 None
-  name 4 0 None
-  os 4 0 None
-  price 4 0 None
-  year 4 0 None
+  brand 6611 0 None
+  displaysize 6611 5 14874,14801,14800,14897,14283
+  internalmemory 6611 8 13503,10976,12931,14897,14971,14949,14683,14215
+  name 6611 0 None
+  os 6611 193 9848,9847,9846,11103,11102,11089,11861,12557,13317,13395,7242,7243,8064,8065,8573,8131,13804,7969,8858,9320,9318,9319,12540,13979,13987,14014,13988,14474,11037,10918,11229,11903,11908,12170,12546,12545,13219,13218,13220,13217,13478,12583,12584,13265,13662,14066,12637,12638,13346,14041,12176,12555,13679,11429,12705,13497,14378,6761,11268,12070,12824,14379,12833,13680,11290,13967,13801,10626,10954,10596,11253,11251,12082,12520,12024,12773,13262,12771,13610,14042,13322,12252,13192,13712,10906,12418,13147,13826,12389,12626,13472,12689,13444,12750,14323,10217,10509,10510,10508,10237,11104,11862,11860,11773,12559,12558,12548,13316,13315,13123,14050,13502,14049,13964,14487,14934,14716,14133,13318,13319,14131,14132,14937,14936,12561,12562,12560,14130,14935,14229,14837,14838,13050,13049,13799,13742,13798,14605,14522,14604,12786,13480,14232,14231,14940,14518,11991,13897,12756,14897,13490,14176,11177,11856,13518,14311,13521,14314,11503,13466,13465,12192,12943,12942,12940,13947,13946,13944,14607,12451,12962,14044,13889,14497,13461,14006,14003,14683,14806,13460,13705,13701,13793,13747,14498,14499,14528,14421,13290,13276,13347,13505,13504
+  price 6611 229 13885,9848,9846,11103,11102,11089,11861,12557,13317,13395,13804,9320,13653,13955,13979,13987,14014,13988,14474,14799,14874,11059,11037,10918,11903,11908,12170,12546,12545,12937,13219,13218,13220,13217,13478,12265,14088,14860,13224,12543,13151,11234,11893,12725,12727,13477,10747,10806,10289,10960,12135,13200,13166,13407,11684,10810,12159,11244,12583,12584,13265,13662,14066,12151,12004,12637,12638,13346,14041,10948,10873,11373,12555,13679,10149,10753,10648,11429,12705,13497,14378,10641,10631,11039,11268,12070,12824,14379,12833,13967,12896,13801,10081,10040,10626,10954,10596,11253,11251,12082,12520,12024,12773,13262,12771,13610,14042,13322,11600,12784,12252,13192,13712,12418,13147,13826,11521,12263,13003,13843,14660,10851,11838,11099,11285,12013,12389,12626,13329,13328,13472,14134,10758,10802,11060,12328,13102,12689,13291,14037,14005,13737,10247,11336,12188,12750,14323,10217,10509,10510,10508,10237,11104,11862,11860,11773,12559,12558,12548,13316,13315,13123,14050,13502,14049,13964,14487,14934,14716,14133,13318,14131,14132,14937,14936,12560,14130,14935,12780,12746,13503,12820,14854,14735,14801,14800,13304,13153,13050,12948,13049,13281,13799,13742,13798,14605,14522,14604,14738,12297,12377,12148,12786,13581,13480,14341,14231,13202,13982,14518,14897,14971,13938,12721,12748,13490,13138,13465,12172,12943,12942,12940,13946,13944,14114,14167,12733,14499,14304
+  year 6611 17 12140,10715,10784,10785,11054,11053,11647,11882,11986,11648,11881,11880,14857,10976,11141,11766,11300
+Cleaned value changes (value, successive pairs, changed pairs, changed in serving_phone):
+  os family 6611 0 0
+  announcement year 6611 0 0
+  EUR price 6611 44 15
+  RAM GB 6611 0 0
+  storage GB 6611 0 0
+  display inches 6611 0 0
 Reviewed identity aliases: 0
 Cohort policy: {"brands": ["Samsung", "Xiaomi", "Huawei", "Sony"], "currency": "EUR", "end_year": 2025, "flags": ["ok", "unit_converted", "unusual_low", "unusual_high"], "min_coverage": 0.5, "min_models": 20, "min_prices": 10, "os": "Android", "start_year": 2010}
 Q1 core = serving (brand, catalog n, price n, mean EUR)
   Huawei: 303, 298, 283.054
-  Samsung: 715, 624, 266.177
-  Sony: 156, 145, 256.455
-  Xiaomi: 451, 375, 283.154
+  Samsung: 715, 624, 266.113
+  Sony: 156, 144, 252.014
+  Xiaomi: 451, 378, 282.906
 Q2 core = serving: 61 observed brand-years, 27 below coverage
 Q3 core = serving: 560 paired models
 Q1 Brand mean EUR catalog price
   plan: SCAN serving_phone | USE TEMP B-TREE FOR GROUP BY
-  median: 0.771 ms
+  median: 0.503 ms
 Q2 Annual price and RAM-price coverage
   plan: SCAN serving_phone | USE TEMP B-TREE FOR GROUP BY
-  median: 1.307 ms
+  median: 1.074 ms
 Q3 RAM and EUR catalog price pairs
   plan: SCAN serving_phone
-  median: 0.939 ms
-Synthetic Q2 at 100x: 162,500 rows, 13,987,840 bytes
+  median: 0.671 ms
+Synthetic Q2 at 100x: 162,500 rows, 13,963,264 bytes
   plan: SCAN serving_phone | USE TEMP B-TREE FOR GROUP BY
-  median: 144.736 ms
+  median: 139.365 ms
 ~~~
 
 ## 5. Validation
