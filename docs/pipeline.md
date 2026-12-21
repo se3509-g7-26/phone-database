@@ -9,8 +9,11 @@ flowchart LR
     Raw --> Load --> Store[SQLite source tables]
     Store --> Clean --> Cleaned[SQLite cleaned layer]
     Cleaned --> BuildServing[Build serving layer] --> Serving[SQLite serving table]
+    Serving --> BuildTraining[Build training table] --> Training[SQLite training table]
     Cleaned --> Validate
     Serving --> Validate
+    Training --> ValidateTraining[Validate training table]
+    ValidateTraining --> Train[Train model] --> Card[models/phone_price.json and .joblib]
     Runner --> Log[Separate SQLite run log]
     Log --> Monitor
     Cleaned --> Monitor
@@ -24,7 +27,10 @@ flowchart LR
 | `load.py` | Landed bodies and sidecars from all three sources | M2 source tables and quarantine in `data/phones.db`. Rebuild from the landed files. |
 | `clean.py` | M2 tables and versioned CSV mappings | M3 tables and views, rebuilt in one transaction from all available observations. |
 | `build_serving.py` | Current cleaned model observations | Rebuilds `serving_phone` in one transaction. A failed rebuild rolls back to the previous serving table. |
+| `build_training.py` | `serving_phone` and the run id | Rebuilds `training_phone` (one row per priced serving model, features as of the announcement) and `training_build` (the run id) in one transaction. A failed rebuild keeps the previous table. |
 | `validate.py --serving` | M2, M3 and M6 tables, run clock and previous volume | STOP, WARN, INFO and PASS lines in the validation step record. A STOP yields a nonzero exit. |
+| `validate_training.py` | `training_phone`, `serving_phone`, the run id | M7 STOP checks: valid units, features from the claimed year, one row per unit, the build's run id. |
+| `train_model.py` | `training_phone` and the run id | Baselines, tuning on the training years, one test, `models/phone_price.joblib` and the card `models/phone_price.json` with `built_from_run_id`. Too few rows prints `SKIPPED` and keeps the previous card. |
 | `monitor.py` | Run log, main database and discovery inventory | Four independent checks. Both databases are opened read-only. |
 
 ## Design
@@ -114,7 +120,9 @@ crontab -l
 
 *Why every eight hours.* The spec asks for at least one run a day, matched to the source's cadence. All three sources change continuously, and a scheduled run takes about two hours, so a run every eight hours stays well clear of the next one. Three runs a day also spread the model refresh over smaller batches (420 pages) and shorten the time between a source change and the database. The interval is defined once, in `src/pipeline_policy.py`, and the ingest, validation and monitor thresholds are derived from it.
 
-The monitor allows two intervals (16 hours) since the last complete scheduled success, and a 10-hour gap between consecutive runs: one interval plus two hours for a late start. A complete M6 run includes the serving build. It checks the last 21 acquisition slots (seven days) after a four-hour grace period and reports gaps from the last 14 days. It compares the latest inventory from all three sources against loaded entities. GSMArena entity freshness uses 14 days, and Wikimedia entities use 16 hours. An ALARM gives exit 1, and the output is kept in `logs/monitor.log`.
+The monitor allows two intervals (16 hours) since the last complete scheduled success, and a 10-hour gap between consecutive runs: one interval plus two hours for a late start. A complete run includes every step in `STEPS`: since M6 the serving build, and since M7 the training table, its checks and the model, so runs logged before M7 no longer count as complete. It checks the last 21 acquisition slots (seven days) after a four-hour grace period and reports gaps from the last 14 days. It compares the latest inventory from all three sources against loaded entities. GSMArena entity freshness uses 14 days, and Wikimedia entities use 16 hours. An ALARM gives exit 1, and the output is kept in `logs/monitor.log`.
+
+*Why the model is retrained on every run.* The model steps take well under a minute, against about two hours for a scheduled run, so a separate schedule would save nothing. The training table changes on most runs: the eight-hour refresh re-reads 420 model pages and can change prices, specs and new models. Retraining every run keeps the card's `built_from_run_id` equal to the run that built the table it describes, which a separate schedule would break. The test years are fixed (2023–2025) in `src/train_model.py`, so a run never moves the test set; only the data in it changes, and the card records which run saw which data.
 
 The Windows definitions from Oğuzhan Karacan's `Surface` (daily at 02:10, [task_scheduler.xml](../ops/task_scheduler.xml), [monitor_task_scheduler.xml](../ops/monitor_task_scheduler.xml) and [install_m5_tasks.ps1](../ops/install_m5_tasks.ps1)) were exported but never started. They describe the earlier daily design and are not the schedule that produced the evidence below.
 
