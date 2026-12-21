@@ -15,9 +15,10 @@ from db import DEFAULT_DB, ROOT, connect, parse_clock, utc_text, utf8_output
 
 DATA = ROOT / 'data'
 DEFAULT_LOG = DATA / 'pipeline_log.db'
-INGEST, LOAD, CLEAN, BUILD, VALIDATE = STEPS = (
-    'src/ingest.py', 'src/load.py', 'src/clean.py', 'src/build_serving.py', 'src/validate.py')
-TIMEOUTS = (21600, 5400, 1800, 900, 900)
+INGEST, LOAD, CLEAN, BUILD, BUILD_TRAINING, VALIDATE, VALIDATE_TRAINING = STEPS = (
+    'src/ingest.py', 'src/load.py', 'src/clean.py', 'src/build_serving.py', 'src/build_training.py',
+    'src/validate.py', 'src/validate_training.py')
+TIMEOUTS = (21600, 5400, 1800, 900, 900, 900, 900)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pipeline_run (
     run_id TEXT NOT NULL,
@@ -88,15 +89,22 @@ def run(args):
     env = dict(os.environ, PHONE_PIPELINE_TIME=utc_text(args.run_time),
                PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1')
     run_id = uuid4().hex
+    # Every step can read the run id; build_training records it with the table.
+    env['PHONE_PIPELINE_RUN_ID'] = run_id
     build_options = ['--db', str(database)]
     if args.serving_drill:
         build_options.extend(['--drill', args.serving_drill])
+    training_options = ['--db', str(database), '--run-id', run_id]
+    if args.training_drill:
+        training_options.extend(['--drill', args.training_drill])
     commands = [
         ['--scheduled-ingest', '--raw', str(raw)],
         ['--db', str(database), '--raw', str(raw)],
         ['--db', str(database)],
         build_options,
+        training_options,
         ['--db', str(database), '--serving'],
+        ['--db', str(database), '--run-id', run_id],
     ]
     lock = database.with_name('pipeline.lock') if database == DEFAULT_DB else database.with_suffix('.lock')
     with ExitStack() as locks:
@@ -159,6 +167,8 @@ def main():
     parser.add_argument('--timeout', type=float, help='Override all step timeouts in seconds')
     parser.add_argument('--serving-drill', choices=('drop', 'swap', 'snapshot', 'amount', 'coverage'),
                         help='Inject a validation fault in a disposable offline database')
+    parser.add_argument('--training-drill', choices=('lag',),
+                        help='Build the training table wrongly in a disposable offline database')
     args = parser.parse_args()
     if args.timeout is not None:
         import math
@@ -169,6 +179,9 @@ def main():
     if args.serving_drill and (not args.skip_ingest or args.db.resolve() == DEFAULT_DB.resolve()
                                or args.log.resolve() == DEFAULT_LOG.resolve()):
         parser.error('--serving-drill requires --skip-ingest and separate scratch --db and --log paths')
+    if args.training_drill and (not args.skip_ingest or args.db.resolve() == DEFAULT_DB.resolve()
+                                or args.log.resolve() == DEFAULT_LOG.resolve()):
+        parser.error('--training-drill requires --skip-ingest and separate scratch --db and --log paths')
     args.run_time = args.run_time or datetime.now(timezone.utc)
     try:
         return run(args)
