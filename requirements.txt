@@ -1,3 +1,7 @@
 requests>=2.32,<3
 beautifulsoup4>=4.12,<5
 python-dotenv>=1,<2
+# M7 model step (src/train_model.py)
+numpy>=2,<3
+scikit-learn>=1.6,<2
+joblib>=1.4,<2

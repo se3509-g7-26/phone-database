@@ -15,10 +15,10 @@ from db import DEFAULT_DB, ROOT, connect, parse_clock, utc_text, utf8_output
 
 DATA = ROOT / 'data'
 DEFAULT_LOG = DATA / 'pipeline_log.db'
-INGEST, LOAD, CLEAN, BUILD, BUILD_TRAINING, VALIDATE, VALIDATE_TRAINING = STEPS = (
+INGEST, LOAD, CLEAN, BUILD, BUILD_TRAINING, VALIDATE, VALIDATE_TRAINING, TRAIN = STEPS = (
     'src/ingest.py', 'src/load.py', 'src/clean.py', 'src/build_serving.py', 'src/build_training.py',
-    'src/validate.py', 'src/validate_training.py')
-TIMEOUTS = (21600, 5400, 1800, 900, 900, 900, 900)
+    'src/validate.py', 'src/validate_training.py', 'src/train_model.py')
+TIMEOUTS = (21600, 5400, 1800, 900, 900, 900, 900, 1800)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pipeline_run (
     run_id TEXT NOT NULL,
@@ -89,7 +89,8 @@ def run(args):
     env = dict(os.environ, PHONE_PIPELINE_TIME=utc_text(args.run_time),
                PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1')
     run_id = uuid4().hex
-    # Every step can read the run id; build_training records it with the table.
+    # Every step can read the run id; build_training records it and train_model
+    # writes it into the model card as built_from_run_id.
     env['PHONE_PIPELINE_RUN_ID'] = run_id
     build_options = ['--db', str(database)]
     if args.serving_drill:
@@ -104,6 +105,7 @@ def run(args):
         build_options,
         training_options,
         ['--db', str(database), '--serving'],
+        ['--db', str(database), '--run-id', run_id],
         ['--db', str(database), '--run-id', run_id],
     ]
     lock = database.with_name('pipeline.lock') if database == DEFAULT_DB else database.with_suffix('.lock')
