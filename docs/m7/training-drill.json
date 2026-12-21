@@ -1,0 +1,43 @@
+{
+  "what_we_broke": "brand history from LAG over the brand's priced years (the previous row), not from the calendar year before the announcement",
+  "broken": [
+    {
+      "command": "python src/build_training.py --db <scratch copy> --run-id drill-lag --drill lag",
+      "exit_code": 0,
+      "output": [
+        "training_phone rows=1446 run_id=drill-lag"
+      ]
+    },
+    {
+      "command": "python src/validate_training.py --db <scratch copy> --run-id drill-lag",
+      "exit_code": 1,
+      "output": [
+        "PASS  training targets are priced serving units  invalid=0 priced_serving_rows_missing=0",
+        "STOP  features from the claimed time (feature_year = target_year - 1)  wrong_feature_year=2 gap_years=2..4 same_or_later_year=0",
+        "PASS  brand history equals the serving rows of the claimed year  feature_mismatches=0",
+        "PASS  one row per unit  duplicate_rows=0",
+        "PASS  training build recorded once with its run  builds=1 recorded_run=drill-lag this_run=drill-lag"
+      ]
+    }
+  ],
+  "repaired": [
+    {
+      "command": "python src/build_training.py --db <scratch copy> --run-id drill-fixed",
+      "exit_code": 0,
+      "output": [
+        "training_phone rows=1446 run_id=drill-fixed"
+      ]
+    },
+    {
+      "command": "python src/validate_training.py --db <scratch copy> --run-id drill-fixed",
+      "exit_code": 0,
+      "output": [
+        "PASS  training targets are priced serving units  invalid=0 priced_serving_rows_missing=0",
+        "PASS  features from the claimed time (feature_year = target_year - 1)  wrong_feature_year=0 gap_years=None..None same_or_later_year=0",
+        "PASS  brand history equals the serving rows of the claimed year  feature_mismatches=0",
+        "PASS  one row per unit  duplicate_rows=0",
+        "PASS  training build recorded once with its run  builds=1 recorded_run=drill-fixed this_run=drill-fixed"
+      ]
+    }
+  ]
+}

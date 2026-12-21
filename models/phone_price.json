@@ -1,0 +1,362 @@
+{
+  "name": "phone_price",
+  "target": "ln(listed price in EUR) of a GSMArena catalog model in the M6 serving cohort (Samsung, Xiaomi, Huawei, Sony; Android; announced 2010-2025; price_n = 1, i.e. a cleaned EUR price flagged ok, unit_converted, unusual_low or unusual_high)",
+  "unit": "one row = one priced catalog model (phone_key) of serving_phone",
+  "prediction_time": "when the model is announced: its spec sheet and the brand's prices of the previous calendar year are known; its own price and same-year prices are not",
+  "built_from_run_id": "b9067719b91543d291e0fcef75ecd101",
+  "training_table": {
+    "table": "training_phone",
+    "built_at": "2026-12-21T22:57:33.697601Z",
+    "rows": 1446
+  },
+  "trained_at": "2026-12-21T22:58:13.574868Z",
+  "training_window": [
+    2010,
+    2022
+  ],
+  "training_rows": 1294,
+  "test_window": [
+    2023,
+    2025
+  ],
+  "test_rows": 152,
+  "test_rows_by_brand": {
+    "Huawei": 4,
+    "Samsung": 47,
+    "Sony": 1,
+    "Xiaomi": 100
+  },
+  "features": [
+    "display_in",
+    "ram_gb",
+    "storage_gb",
+    "brand_prev_log_price",
+    "brand (through the brand level only)"
+  ],
+  "feature_coverage": {
+    "display_in": {
+      "training_rows": 1294,
+      "test_rows": 152
+    },
+    "ram_gb": {
+      "training_rows": 538,
+      "test_rows": 21
+    },
+    "storage_gb": {
+      "training_rows": 538,
+      "test_rows": 21
+    },
+    "brand_prev_log_price": {
+      "training_rows": 1253,
+      "test_rows": 150
+    }
+  },
+  "brand_codes": {
+    "Huawei": 0,
+    "Samsung": 1,
+    "Sony": 2,
+    "Xiaomi": 3
+  },
+  "model": "BrandAnomaly(Pipeline(log2 RAM/storage, median imputation + missing indicators, StandardScaler, Ridge)): target as the deviation of ln(price) from the brand's training mean; guard falls back to that mean",
+  "settings": {
+    "alpha": 300.0
+  },
+  "settings_chosen_by": "mean MAE of ln(price) over rolling origins [2020, 2021, 2022] (the last 3 training years, each predicted by a fit on every earlier year); grid [0.01, 0.1, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 10000.0]",
+  "development_ladder": {
+    "ridge_alpha": {
+      "0.01": 0.5362,
+      "0.1": 0.5362,
+      "1.0": 0.5362,
+      "3.0": 0.5362,
+      "10.0": 0.5361,
+      "30.0": 0.536,
+      "100.0": 0.5356,
+      "300.0": 0.5349,
+      "1000.0": 0.5352,
+      "10000.0": 0.5484
+    },
+    "forest_min_samples_leaf": {
+      "1": 0.5992,
+      "3": 0.5769,
+      "10": 0.5596,
+      "30": 0.5607,
+      "100": 0.5619
+    }
+  },
+  "development_mae": {
+    "brand_training_mean": 0.5617,
+    "brand_previous_year_mean": 0.5736,
+    "ridge": 0.5349,
+    "forest": 0.5596
+  },
+  "rolling_origins_nested": [
+    {
+      "origin": 2020,
+      "fit_years": [
+        2010,
+        2019
+      ],
+      "rows": 145,
+      "brand_training_mean": 0.6321,
+      "brand_previous_year_mean": 0.6358,
+      "ridge": 0.6079,
+      "ridge_alpha": 300.0,
+      "ridge_coefficients": {
+        "display_in": 0.151,
+        "log2_ram_gb": 0.095,
+        "log2_storage_gb": 0.0811,
+        "brand_prev_deviation": 0.0533,
+        "missing_log2_ram_gb": 0.0211,
+        "missing_log2_storage_gb": 0.0211,
+        "missing_brand_prev_deviation": -0.0299
+      },
+      "forest": 0.7028,
+      "forest_min_samples_leaf": 10
+    },
+    {
+      "origin": 2021,
+      "fit_years": [
+        2010,
+        2020
+      ],
+      "rows": 95,
+      "brand_training_mean": 0.5394,
+      "brand_previous_year_mean": 0.5739,
+      "ridge": 0.5277,
+      "ridge_alpha": 300.0,
+      "ridge_coefficients": {
+        "display_in": 0.1532,
+        "log2_ram_gb": 0.0964,
+        "log2_storage_gb": 0.0875,
+        "brand_prev_deviation": 0.0464,
+        "missing_log2_ram_gb": 0.0141,
+        "missing_log2_storage_gb": 0.0141,
+        "missing_brand_prev_deviation": -0.0275
+      },
+      "forest": 0.5614,
+      "forest_min_samples_leaf": 100
+    },
+    {
+      "origin": 2022,
+      "fit_years": [
+        2010,
+        2021
+      ],
+      "rows": 94,
+      "brand_training_mean": 0.5135,
+      "brand_previous_year_mean": 0.5112,
+      "ridge": 0.4691,
+      "ridge_alpha": 300.0,
+      "ridge_coefficients": {
+        "display_in": 0.1564,
+        "log2_ram_gb": 0.0927,
+        "log2_storage_gb": 0.0848,
+        "brand_prev_deviation": 0.0416,
+        "missing_log2_ram_gb": 0.0131,
+        "missing_log2_storage_gb": 0.0131,
+        "missing_brand_prev_deviation": -0.0243
+      },
+      "forest": 0.4763,
+      "forest_min_samples_leaf": 100
+    }
+  ],
+  "second_model": {
+    "model": "same BrandAnomaly wrapper with RandomForestRegressor(n_estimators=300, max_features=1.0, random_state=7, n_jobs=1)",
+    "settings": {
+      "min_samples_leaf": 10
+    },
+    "settings_chosen_by": "the same rolling origins; grid [1, 3, 10, 30, 100]",
+    "seed": 7
+  },
+  "baselines": {
+    "brand_training_mean": {
+      "Huawei": 5.3669,
+      "Samsung": 5.343,
+      "Sony": 5.357,
+      "Xiaomi": 5.4144
+    },
+    "brand_previous_year_mean": "mean ln(price) of the brand's priced models announced in the previous calendar year (training_phone.brand_prev_log_price); the brand training mean when that year has none (2 test rows)",
+    "best_on_development": "brand_training_mean"
+  },
+  "metrics": {
+    "metric": "MAE of ln(price) on the test years",
+    "brand_training_mean": 0.5692,
+    "brand_previous_year_mean": 0.5704,
+    "ridge": 0.55,
+    "forest": 0.6302
+  },
+  "metrics_training": {
+    "metric": "MAE of ln(price) on the training rows (in-sample)",
+    "brand_training_mean": 0.4782,
+    "brand_previous_year_mean": 0.4729,
+    "ridge": 0.3996,
+    "forest": 0.2953
+  },
+  "metrics_eur": {
+    "metric": "MAE in EUR of exp(prediction), for reading only",
+    "brand_training_mean": 194.1,
+    "brand_previous_year_mean": 194.5,
+    "ridge": 190.9,
+    "forest": 224.8
+  },
+  "uncertainty": {
+    "comparison": "ridge - brand_training_mean, MAE of ln(price), paired bootstrap, 10000 resamples, seed 10",
+    "by_phone": {
+      "difference": -0.0192,
+      "interval_95": [
+        -0.0678,
+        0.0279
+      ],
+      "units": 152,
+      "unit": "catalog model (phone_key)"
+    },
+    "by_brand_year": {
+      "difference": -0.0192,
+      "interval_95": [
+        -0.0799,
+        0.0201
+      ],
+      "units": 9,
+      "unit": "brand x announcement year"
+    },
+    "forest_by_phone": {
+      "difference": 0.061,
+      "interval_95": [
+        -0.0147,
+        0.1367
+      ]
+    },
+    "ridge_unguarded_by_phone": {
+      "difference": -0.0253,
+      "interval_95": [
+        -0.0751,
+        0.0241
+      ],
+      "mae": 0.544
+    }
+  },
+  "guard": {
+    "rule": "fall back to the brand training mean when display_in, ram_gb or storage_gb lies outside its training range (missing values are imputed, not guarded)",
+    "ranges": {
+      "display_in": [
+        1.2,
+        18.4
+      ],
+      "ram_gb": [
+        0.168,
+        12.0
+      ],
+      "storage_gb": [
+        0.128,
+        512.0
+      ]
+    },
+    "test_rows_fell_back": 1
+  },
+  "coefficients": {
+    "intercept": -0.0,
+    "display_in": 0.1647,
+    "log2_ram_gb": 0.089,
+    "log2_storage_gb": 0.0812,
+    "brand_prev_deviation": 0.041,
+    "missing_log2_ram_gb": 0.0101,
+    "missing_log2_storage_gb": 0.0101,
+    "missing_brand_prev_deviation": -0.0225
+  },
+  "influence": {
+    "rows_removed": 13,
+    "rule": "largest absolute training residuals of the final ridge",
+    "coefficients": {
+      "display_in": 0.1611,
+      "log2_ram_gb": 0.0909,
+      "log2_storage_gb": 0.0812,
+      "brand_prev_deviation": 0.0335,
+      "missing_log2_ram_gb": 0.0073,
+      "missing_log2_storage_gb": 0.0073,
+      "missing_brand_prev_deviation": -0.0212
+    }
+  },
+  "mae_by_ram": {
+    "training": {
+      "with_ram": {
+        "rows": 538,
+        "brand_training_mean": 0.4691,
+        "ridge": 0.3483,
+        "ridge_bias": 0.0028,
+        "median_ram_gb": 1.0
+      },
+      "without_ram": {
+        "rows": 756,
+        "brand_training_mean": 0.4848,
+        "ridge": 0.4362,
+        "ridge_bias": -0.002
+      }
+    },
+    "test": {
+      "with_ram": {
+        "rows": 21,
+        "brand_training_mean": 0.5665,
+        "ridge": 0.7582,
+        "ridge_bias": 0.3569,
+        "median_ram_gb": 4.0
+      },
+      "without_ram": {
+        "rows": 131,
+        "brand_training_mean": 0.5697,
+        "ridge": 0.5166,
+        "ridge_bias": 0.0168
+      }
+    }
+  },
+  "fitted_statistics": {
+    "imputation_medians": {
+      "display_in": 5.99,
+      "log2_ram_gb": 0.0,
+      "log2_storage_gb": 4.0,
+      "brand_prev_deviation": -0.0281
+    },
+    "fitted_on": "training rows only"
+  },
+  "ceiling": {
+    "feature_correlations": {
+      "display_in": {
+        "r": 0.4579,
+        "rows": 1294,
+        "sqrt_1_minus_r2": 0.889
+      },
+      "log2_ram_gb": {
+        "r": 0.6639,
+        "rows": 538,
+        "sqrt_1_minus_r2": 0.7478
+      },
+      "log2_storage_gb": {
+        "r": 0.6475,
+        "rows": 538,
+        "sqrt_1_minus_r2": 0.7621
+      },
+      "brand_prev_deviation": {
+        "r": 0.2937,
+        "rows": 1253,
+        "sqrt_1_minus_r2": 0.9559
+      }
+    },
+    "strongest_feature": "log2_ram_gb",
+    "single_feature_floor": 0.7478,
+    "brand_year_phi": 0.7888,
+    "brand_year_pairs": 45,
+    "brand_year_floor": 0.6147,
+    "deviation_sd": 0.6085
+  },
+  "known_limits": [
+    "The price is the GSMArena listed price at retrieval time (often a current shop price), not a verified launch MSRP; validate.py reports launch MSRP evidence as unavailable.",
+    "RAM and storage are missing for most priced models after 2017 (imputed with the training median plus a missing indicator).",
+    "RAM and storage enter in absolute terms, so the price tier a given size stood for in the training years is applied to later models; see mae_by_ram for the error on models that list RAM.",
+    "Huawei and Sony have very few priced models in the test years; their errors rest on a handful of rows.",
+    "Only four brands, Android, EUR prices; do not use for other brands, iOS or other currencies.",
+    "Specs outside the training range fall back to the brand mean."
+  ],
+  "files": {
+    "model": "models/phone_price.joblib",
+    "card": "models/phone_price.json"
+  }
+}
