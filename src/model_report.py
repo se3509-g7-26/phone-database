@@ -75,7 +75,7 @@ def render(card, drill):
     add(f'Every number below is read from the model card [`models/phone_price.json`](../models/phone_price.json), '
         f'written by `src/train_model.py` in pipeline run `{card["built_from_run_id"]}`, or from the drill record '
         '[`docs/m7/training-drill.json`](m7/training-drill.json). Metric throughout: **MAE of ln(price)**, '
-        'lower is better; 0.10 means a typical miss of about 10% of the price.')
+        'lower is better; 0.10 is a miss by a factor of about 1.1, 0.50 by a factor of about 1.6.')
     add('')
 
     add('## 1. The problem card')
@@ -160,8 +160,8 @@ def render(card, drill):
     add('')
     add(f'The LAG build itself succeeds (exit {broken_build["exit_code"]}); the check stops it with exit '
         f'{broken_check["exit_code"]}: `{stop_lines[0] if stop_lines else "no STOP recorded"}`. The rows it catches '
-        'are brands with a year without priced models (Huawei 2023, Sony 2022–2023), where the previous row is '
-        f'two or three years back. The correct build on the same copy passes (exit {fixed_check["exit_code"]}). '
+        'belong to a brand that had no priced model in the calendar year before, so the previous row is older than '
+        f'one year (`gap_years`). The correct build on the same copy passes (exit {fixed_check["exit_code"]}). '
         'Through the runner (`run_pipeline.py --skip-ingest --training-drill lag` with scratch `--db` and `--log`) '
         'the run stops at `validate_training.py` with exit 1, logged in `pipeline_run`, and `train_model.py` does '
         'not run, so the previous card stays.')
@@ -183,7 +183,7 @@ def render(card, drill):
         'brand\'s priced models with `announcement_year = target_year - 1` | end of the previous year, as first '
         'published | Almost: the year is right (checked by STOP), but the prices are what GSMArena lists at our '
         'retrieval (December 2026), not what was listed then. The M6 history shows prices are revised (229 raw price '
-        'changes in 6,611 re-read pairs in one week, see `docs/design.md`). | not fitted (a mean of earlier years\' '
+        'changes in 6,611 re-read pairs, most of them an October page against a December page, see `docs/design.md`). | not fitted (a mean of earlier years\' '
         'rows) |')
     add('| brand | `serving_phone.brand` | the announcement | Yes | enters only through the brand level below |')
     add('| Brand level (baseline 1, and the model\'s zero) | mean ln(price) per brand | — | — | training rows |')
@@ -202,9 +202,10 @@ def render(card, drill):
         'before M7 | Almost: chosen in the M4 exploration on all years, but they select rows by brand, currency and '
         'parse flag, not by price level. | not fitted |')
     add('')
-    add('Arrival: the features use what exists now, not what had arrived by the prediction time. GSMArena lists most '
-        'models before or at announcement (M5 delay table: 182 of the 500 newest IDs landed within 90 days of '
-        'announcement), so the spec sheet is close to what was known; the prices are the weak point, as above.')
+    add('Arrival: the features use what exists now, not what had arrived by the prediction time. Our archive starts in '
+        'October 2026, so for every phone in this table we first saw the page after its announcement (M5 delay table: '
+        'median 3,629 days for the whole catalog) and cannot show what it said that day. Screen size does not change '
+        'after launch; the memory cell and above all the prices can, as marked above.')
     add('')
     add('Features removed, and why:')
     add('')
@@ -239,7 +240,9 @@ def render(card, drill):
         '(alpha, leaf size, which baseline is "best") uses the mean MAE over these origins. |')
     add(f'| Final test set | Announcement years {first_test}–{last_test}, {card["test_rows"]} models ('
         + ', '.join(f'{brand} {n}' for brand, n in card['test_rows_by_brand'].items())
-        + '). Scored once, after every setting was fixed, in the same run that writes the card. |')
+        + '). Scored after every setting is fixed, in the same run that writes the card. The pipeline repeats this on '
+        'every run, so the years are scored again when the data changes; no setting, feature or rule was changed '
+        'after the first score. |')
     add('| Metric | MAE of ln(price), chosen from the decision (relative error, symmetric; section 1). |')
     add('')
     add(f'On the development origins the best baseline is **{best}** ({dev[best]}, against '
@@ -249,7 +252,7 @@ def render(card, drill):
 
     add('## 5. Models and tuning')
     add('')
-    add('Both models are one scikit-learn object each, saved with `joblib`:')
+    add('Each model is one scikit-learn object. The ridge is saved with `joblib`; its class is in `src/phone_model.py`, which must be importable to load it:')
     add('')
     add('```text')
     add('BrandAnomaly(                      # fitted on training rows: brand levels, history offset, guard ranges')
@@ -302,19 +305,43 @@ def render(card, drill):
             + f' | {coef[name]} |')
     add('')
     flat = ladder['ridge_alpha']
-    cov = card['feature_coverage']
-    add(f'**Diagnosis: too little information.** Evidence: (1) the alpha ladder is almost flat '
-        f'({min(flat.values())}–{max(flat.values())} over six orders of magnitude, chosen {alpha}), so a penalty '
-        f'changes little: the ridge does not have a variance problem a penalty could fix; (2) its coefficients barely '
-        f'move between origins (table above), so neither variance nor a few rows decide them; (3) the baselines also '
-        f'get worse from training to test ({best} {base_gap:+.4f}), so the later years are harder to price for '
-        f'everyone. The ridge loses more ({ridge_gap:+.4f}) because its best inputs disappear: RAM and storage are '
-        f'present on {cov["ram_gb"]["training_rows"]} of {card["training_rows"]} training rows but on only '
-        f'{cov["ram_gb"]["test_rows"]} of {card["test_rows"]} test rows, where the model falls back to the imputed '
-        f'median and screen size. That is missing information, not overfitting; (4) the ceiling (section 7) is close '
-        f'to the baseline. The forest is the one model with a variance problem: its training error ({t["forest"]}) is '
-        f'far below its test error ({m["forest"]}, gap {forest_gap:+.4f}), and its chosen leaf size moves between '
-        f'origins ({", ".join(str(o["forest_min_samples_leaf"]) for o in origins)}).')
+    cut, split = card['influence'], card['mae_by_ram']
+    shifts = {name: abs(cut['coefficients'][name] - coef[name]) for name in names}
+    moved = max(shifts, key=shifts.get)
+    add(f'Error of {best} and of the ridge, split by whether the row has RAM (descriptive, nothing was chosen from it):')
+    add('')
+    add('| Rows | Count | Brand level | Ridge | Ridge, mean signed error (+ = too expensive) |')
+    add('|---|---|---|---|---|')
+    for part in ('training', 'test'):
+        for key, label in (('with_ram', 'with RAM'), ('without_ram', 'without RAM')):
+            entry = split[part][key]
+            add(f'| {part}, {label} | {entry["rows"]} | {entry[best]} | {entry["ridge"]} | '
+                f'{entry["ridge_bias"]:+.4f} |')
+    add('')
+    add('**Diagnosis: too little information, and one feature whose meaning drifts.** The three candidates in turn:')
+    add('')
+    add(f'- *Too much variance?* Not mainly. The ridge does lose more from training to test ({ridge_gap:+.4f}) than '
+        f'{best} ({base_gap:+.4f}), but a stronger penalty does not help: development MAE stays within '
+        f'{min(flat.values())}–{max(flat.values())} over the whole alpha grid, and the coefficients barely move '
+        'between origins.')
+    add(f'- *A few rows decide everything?* No. Without the {cut["rows_removed"]} training rows it misses most, the '
+        f'largest change in any coefficient is {shifts[moved]:.4f} ({moved}: {coef[moved]} to '
+        f'{cut["coefficients"][moved]}).')
+    has, no = split['test']['with_ram'], split['test']['without_ram']
+    add(f'- *Too little information?* Yes. {no["rows"]} of {card["test_rows"]} test rows have no RAM or storage, so the '
+        f'model has only screen size and the brand history there. It scores {no["ridge"]} against {no[best]} for the '
+        'baseline, a gain of the size the ceiling allows (section 7).')
+    add('')
+    add(f'The split also shows a problem outside the three. On the {has["rows"]} test rows that do list RAM the ridge '
+        f'scores {has["ridge"]} against {has[best]} for the baseline, with a mean signed error of {has["ridge_bias"]:+.4f}. '
+        f'The median RAM is {split["training"]["with_ram"]["median_ram_gb"]:g} GB on training rows with RAM and '
+        f'{has["median_ram_gb"]:g} GB on test rows: an amount that marked an expensive phone in the training years is '
+        'found in cheap ones later, and the model has no way to know. A penalty or a robust loss does not repair that; a '
+        'feature relative to its year might. We saw this only after scoring the test years, so the model was left as it '
+        f'was. With {has["rows"]} rows the size of the effect is uncertain.')
+    add('')
+    add(f'The forest is the model with a variance problem: training error {t["forest"]}, test error {m["forest"]} '
+        f'(gap {forest_gap:+.4f}).')
     add('')
 
     add('## 7. The ceiling')
@@ -322,30 +349,33 @@ def render(card, drill):
     add('Correlation of each feature with the deviation of ln(price) from the brand level, on training rows '
         f'(deviation SD {c["deviation_sd"]}):')
     add('')
+    add('√(1 − r²) bounds the root mean squared error of a linear model on that feature, relative to the level '
+        'baseline. Our metric is the mean absolute error, so read it as an estimate, not a strict limit.')
+    add('')
     add('| Feature | r | Rows with the feature | √(1 − r²) |')
     add('|---|---|---|---|')
     for name, entry in corr.items():
         add(f'| {name} | {entry["r"]} | {entry["rows"]} | {entry["sqrt_1_minus_r2"]} |')
     add('')
     add(f'- The strongest single feature is **{strongest}** (r = {corr[strongest]["r"]}): on rows that have it, a '
-        f'linear model on it alone cannot beat {c["single_feature_floor"]} of the baseline\'s error, a gain of at most '
+        f'linear model on it alone reaches about {c["single_feature_floor"]} of the baseline\'s error, a gain of about '
         f'{pct(1 - c["single_feature_floor"])}. But RAM and storage are present on only '
         f'{corr["log2_ram_gb"]["rows"]} of {card["training_rows"]} training rows, and mostly on older phones.')
-    add(f'- Screen size is the only spec present on every row. Alone it allows at most {pct(1 - display_floor)} '
+    add(f'- Screen size is the only spec present on every row. Alone it allows about {pct(1 - display_floor)} '
         f'(√(1 − r²) = {display_floor}).')
     add(f'- The brand-year level carries over strongly (φ = {c["brand_year_phi"]} over {c["brand_year_pairs"]} '
         f'pairs of consecutive brand-years; √(1 − φ²) = {c["brand_year_floor"]}), but that level is a small part of a '
         f'single phone\'s deviation: the previous-year feature has r = {corr["brand_prev_deviation"]["r"]} with it, '
-        f'worth at most {pct(1 - corr["brand_prev_deviation"]["sqrt_1_minus_r2"])}.')
+        f'worth about {pct(1 - corr["brand_prev_deviation"]["sqrt_1_minus_r2"])}.')
     add('- What a perfect model would need and we do not store: the chipset and camera tier, 5G, the market and '
         'launch date, the "Pro/Ultra/Lite" tier, and above all the launch price itself instead of a later shop price. '
-        'Two retrievals of the same model with different prices (section 3) show that part of the target is noise no '
-        'spec can predict.')
+        'The same model can also show a different price at the next retrieval (section 3), and no spec predicts that.')
     add('')
     add(f'Read against it: on test rows the ridge gains **{pct(gain)}** over {best} ({m["ridge"]} vs {m[best]}); on '
         f'the development origins it gained {pct(dev_gain)}. With RAM missing on most recent phones, the usable '
-        f'ceiling on the test years is close to the screen-size bound of about {pct(1 - display_floor)}, plus a little '
-        'from the brand history. The model uses part of what the features allow; the rest is not in the data.')
+        f'ceiling on the test years is close to the screen-size figure of about {pct(1 - display_floor)}, plus a little '
+        'from the brand history. The model gets part of that and loses some of it on the phones that list RAM (section 6). '
+        'These correlations come from the training years, so they overstate what a drifting feature gives later.')
     add('')
 
     add('## 8. Results')
@@ -406,11 +436,11 @@ def render(card, drill):
         'validate.py still reports launch MSRP evidence as unavailable. Re-reading every page each 12 days now gives '
         'a dated price history, so from M8 on the first price seen after a model\'s announcement can replace the '
         'latest one.')
-    add('- **The features that exist on the page.** RAM and storage are lost on most recent phones because they list '
-        'several memory variants; keeping the smallest (base) variant instead of rejecting the cell would give RAM '
-        'on nearly every row. That is the first thing we would do: by the single-feature bounds of section 7 it would '
-        f'move the ceiling from about {pct(1 - display_floor)} (screen size) towards {pct(1 - c["single_feature_floor"])} '
-        f'({strongest}).')
+    add('- **RAM that means the same thing every year.** This is what we would do first. RAM is lost on most recent '
+        'phones because they list several memory variants, which M3 marks ambiguous; keeping the smallest (base) variant '
+        'would fill most of those cells. Filling them is not enough, though: section 6 shows that absolute RAM misprices '
+        'recent phones, so it should enter relative to the previous year\'s typical RAM. The change must be chosen on '
+        'the development years and judged on phones announced in 2026, because 2023–2025 gave us the idea.')
     add('- **Tier and chipset.** A cleaned tier field (from the model name) and the chipset family.')
     add('- **More test brand-years.** Huawei and Sony have almost no priced models after 2021; widening the cohort to '
         'more brands would make the brand × year interval meaningful.')

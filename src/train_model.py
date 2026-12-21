@@ -18,7 +18,6 @@ import sys
 
 import joblib
 import numpy as np
-from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
@@ -26,6 +25,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
 from db import DEFAULT_DB, ROOT, connect, utc_text, utf8_output
+from phone_model import FEATURES, BrandAnomaly, log2_memory
 
 NAME = 'phone_price'
 TEST_YEARS = (2023, 2025)            # fixed before any model was fitted
@@ -36,8 +36,7 @@ SEED = 10
 FOREST_SEED = 7
 RESAMPLES = 10_000
 MIN_TRAIN_ROWS, MIN_TEST_ROWS = 50, 10
-FEATURES = ('display_in', 'ram_gb', 'storage_gb', 'brand_prev_log_price')
-GUARDED = ('display_in', 'ram_gb', 'storage_gb')
+TRIM_SHARE = 0.01                    # the influence check refits without this share of the training rows
 ROWS = """
     SELECT phone_key, brand, target_year, price_eur, log_price, display_in, ram_gb, storage_gb,
            feature_year, brand_prev_n, brand_prev_log_price
@@ -48,64 +47,6 @@ BUILD = 'SELECT run_id, built_at, row_count FROM training_build'
 
 class NotEnoughRows(Exception):
     pass
-
-
-def log2_memory(X):
-    """RAM and storage enter as doublings; display and the brand history stay linear."""
-    X = np.array(X, dtype=float)
-    X[:, 1:3] = np.log2(X[:, 1:3])
-    return X
-
-
-class BrandAnomaly(BaseEstimator, RegressorMixin):
-    """The brand's training mean of ln(price), plus an adjustment from `inner`.
-
-    Column 0 of X is the brand code; columns 1.. are FEATURES. The brand levels,
-    the history offset, every imputation value and scaler, and the guard ranges
-    are all fitted in fit(), on the rows it is given. With guard=True a row whose
-    display, RAM or storage lies outside the fitted range gets the brand level.
-    """
-
-    def __init__(self, inner=None, guard=True):
-        self.inner = inner
-        self.guard = guard
-
-    def _levels(self, codes):
-        return np.array([self.levels_.get(int(code), self.overall_) for code in codes])
-
-    def _features(self, X):
-        X = np.array(X, dtype=float)
-        features = X[:, 1:].copy()
-        # Last year's brand mean, as a deviation from the brand's level.
-        features[:, 3] = features[:, 3] - self._levels(X[:, 0])
-        return features
-
-    def fit(self, X, y):
-        X, y = np.array(X, dtype=float), np.asarray(y, dtype=float)
-        self.overall_ = float(y.mean())
-        self.levels_ = {int(code): float(y[X[:, 0] == code].mean()) for code in np.unique(X[:, 0])}
-        features = self._features(X)
-        self.ranges_ = {name: (float(np.nanmin(features[:, FEATURES.index(name)])),
-                               float(np.nanmax(features[:, FEATURES.index(name)])))
-                        for name in GUARDED}
-        self.inner_ = clone(self.inner).fit(features, y - self._levels(X[:, 0]))
-        return self
-
-    def outside(self, X):
-        features = self._features(X)
-        out = np.zeros(len(features), dtype=bool)
-        for name, (low, high) in self.ranges_.items():
-            column = features[:, FEATURES.index(name)]
-            out |= ~np.isnan(column) & ((column < low) | (column > high))
-        return out
-
-    def predict(self, X):
-        X = np.array(X, dtype=float)
-        level = self._levels(X[:, 0])
-        prediction = level + self.inner_.predict(self._features(X))
-        if self.guard:
-            prediction = np.where(self.outside(X), level, prediction)
-        return prediction
 
 
 def ridge(alpha):
@@ -246,6 +187,29 @@ def paired_bootstrap(rows, err_model, err_baseline, unit, n=RESAMPLES, seed=SEED
     return round(difference, 4), round(float(low), 4), round(float(high), 4), len(units)
 
 
+def influence(model, alpha, rows, brands):
+    """Refit without the training rows the ridge misses most, and compare the coefficients."""
+    X, y = matrix(rows, brands), target(rows)
+    n = max(1, round(TRIM_SHARE * len(rows)))
+    keep = np.sort(np.argsort(-np.abs(model.predict(X) - y), kind='stable')[n:])
+    return {'rows_removed': n, 'rule': 'largest absolute training residuals of the final ridge',
+            'coefficients': coefficients(ridge(alpha).fit(X[keep], y[keep]))}
+
+
+def error_by_ram(predictions, rows, baseline):
+    """MAE and mean signed error (prediction - actual) by whether the row has RAM. Nothing is chosen from it."""
+    table = {}
+    for name, wanted in (('with_ram', True), ('without_ram', False)):
+        mask = np.array([(row['ram_gb'] is not None) == wanted for row in rows])
+        part = [row for row, use in zip(rows, mask) if use]
+        table[name] = {'rows': len(part), **{key: round(mae(predictions[key][mask], part), 4) if part else None
+                                             for key in (baseline, 'ridge')},
+                       'ridge_bias': round(float(np.mean(predictions['ridge'][mask] - target(part))), 4) if part else None}
+        if wanted:
+            table[name]['median_ram_gb'] = float(np.median([row['ram_gb'] for row in part])) if part else None
+    return table
+
+
 def correlation(x, y):
     keep = ~np.isnan(x)
     return float(np.corrcoef(x[keep], y[keep])[0, 1]), int(keep.sum())
@@ -377,8 +341,8 @@ def train(database=DEFAULT_DB, *, run_id, models_dir):
                  'StandardScaler, Ridge)): target as the deviation of ln(price) from the brand\'s '
                  'training mean; guard falls back to that mean',
         'settings': {'alpha': chosen['ridge']},
-        'settings_chosen_by': f'mean MAE of ln(price) over rolling origins {origins} (each the last '
-                              f'training years, fitted on every earlier year); grid {list(ALPHAS)}',
+        'settings_chosen_by': f'mean MAE of ln(price) over rolling origins {origins} (the last '
+                              f'{DEV_ORIGINS} training years, each predicted by a fit on every earlier year); grid {list(ALPHAS)}',
         'development_ladder': {'ridge_alpha': {str(k): round(v, 4) for k, v in ladders['ridge'].items()},
                                'forest_min_samples_leaf': {str(k): round(v, 4)
                                                            for k, v in ladders['forest'].items()}},
@@ -421,6 +385,9 @@ def train(database=DEFAULT_DB, *, run_id, models_dir):
                   'test_rows_fell_back': fallbacks},
         'coefficients': {'intercept': round(float(model.inner_.named_steps['ridge'].intercept_), 4),
                          **coefficients(model)},
+        'influence': influence(model, chosen['ridge'], training, brands),
+        'mae_by_ram': {'training': error_by_ram(train_pred, training, best_baseline),
+                       'test': error_by_ram(test_pred, test, best_baseline)},
         'fitted_statistics': {
             'imputation_medians': dict(zip(['display_in', 'log2_ram_gb', 'log2_storage_gb',
                                             'brand_prev_deviation'],
@@ -434,6 +401,8 @@ def train(database=DEFAULT_DB, *, run_id, models_dir):
             'not a verified launch MSRP; validate.py reports launch MSRP evidence as unavailable.',
             'RAM and storage are missing for most priced models after 2017 '
             '(imputed with the training median plus a missing indicator).',
+            'RAM and storage enter in absolute terms, so the price tier a given size stood for in the training years is '
+            'applied to later models; see mae_by_ram for the error on models that list RAM.',
             'Huawei and Sony have very few priced models in the test years; their errors rest on a handful of rows.',
             'Only four brands, Android, EUR prices; do not use for other brands, iOS or other currencies.',
             'Specs outside the training range fall back to the brand mean.',

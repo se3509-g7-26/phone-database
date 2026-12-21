@@ -112,7 +112,7 @@ class TrainingTests(unittest.TestCase):
                         'WHERE target_year >= 2023')
         wrecked = train(self.db, run_id='run-1', models_dir=self.root / 'b')
         for key in ('settings', 'development_mae', 'development_ladder', 'coefficients',
-                    'fitted_statistics', 'rolling_origins_nested', 'ceiling', 'guard'):
+                    'fitted_statistics', 'rolling_origins_nested', 'ceiling', 'guard', 'influence'):
             self.assertEqual(card[key], wrecked[key], key)
         self.assertNotEqual(card['metrics'], wrecked['metrics'])
 
@@ -127,6 +127,18 @@ class TrainingTests(unittest.TestCase):
         rebuild(self.db, run_id='run-1')
         with self.assertRaises(NotEnoughRows):
             train(self.db, run_id='run-1', models_dir=self.root / 'a')
+
+    def test_model_written_by_the_step_loads_in_another_program(self):
+        rebuild(self.db, run_id='run-1')
+        step = subprocess.run([sys.executable, 'src/train_model.py', '--db', str(self.db), '--run-id', 'run-1'],
+                              cwd=ROOT, capture_output=True, text=True, timeout=300)
+        self.assertEqual(0, step.returncode, step.stderr)
+        code = ('import sys, joblib; sys.path.insert(0, "src"); model = joblib.load(sys.argv[1]); '
+                'print(float(model.predict([[0, 6.0, float("nan"), float("nan"), 5.0]])[0]))')
+        loaded = subprocess.run([sys.executable, '-c', code, str(self.root / 'models' / 'phone_price.joblib')],
+                                cwd=ROOT, capture_output=True, text=True, timeout=120)
+        self.assertEqual(0, loaded.returncode, loaded.stderr)
+        self.assertGreater(float(loaded.stdout), 0)
 
     def test_drill_refuses_the_main_database(self):
         result = subprocess.run([sys.executable, 'src/build_training.py', '--drill', 'lag'], cwd=ROOT,
