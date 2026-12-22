@@ -252,3 +252,49 @@ python -m unittest discover -s tests -p test_serving.py -v
 ## 6. Limits
 
 The amounts are catalog quotes in explicit EUR. Questions about original launch MSRP, country-specific prices, configuration prices or device-class comparisons require additional verified evidence. The latest-snapshot design also cannot answer what the analyst would have seen at an arbitrary past date. That question would justify a separate snapshot-grain fact, with retrieval time clearly identified as observation time. Counts cover the landed Android cohort. Unobserved brand-years have no serving rows, and the source's mix of tablets, foldables and phones limits device-class interpretations.
+
+## 7. Training table (M7)
+
+`training_phone` is the input of the price model. `src/build_training.py` rebuilds it from `serving_phone` on every pipeline run, right after the serving build, with [m7_training.sql](../sql/queries/m7_training.sql). It reads no other table, so it covers the same four brands, Android and EUR cohort.
+
+**Grain.** One row per priced catalog model in `serving_phone` (`price_n = 1`). A row stands for one prediction, made when the model is announced. Unpriced models have no target and get no row.
+
+| Column | Content | Role |
+| --- | --- | --- |
+| `phone_key` | Key of the same model in `serving_phone` | Identifier |
+| `brand` | `serving_phone.brand` | Feature, through the brand's mean price level only |
+| `target_year` | `serving_phone.announcement_year` | Splits training years from test years. Not a feature. |
+| `price_eur` | `serving_phone.price_eur_sum` | The listed price behind the target, used for the EUR error |
+| `log_price` | Natural logarithm of `price_eur` | Target |
+| `display_in` | `serving_phone.display_in`, NULL if unknown | Feature |
+| `ram_gb`, `storage_gb` | The same columns of `serving_phone`, NULL without a single unambiguous pair | Features |
+| `feature_year` | `target_year - 1` | The calendar year the brand history describes. Read by the STOP check, not by the model. |
+| `brand_prev_n` | Number of the brand's priced models announced in `feature_year` | Tells "no history" (0) from a mean. Not a feature. |
+| `brand_prev_log_price` | Mean `ln(price)` of those models, NULL when `brand_prev_n = 0` | Feature |
+
+The history joins on the calendar year, not on the brand's previous row. A brand with no priced model in `feature_year` gets no history instead of an older year's prices.
+
+### Schema
+
+From [training_schema.sql](../sql/training_schema.sql):
+
+```sql
+CREATE TABLE training_phone (
+    phone_key INTEGER PRIMARY KEY NOT NULL,
+    brand TEXT NOT NULL,
+    target_year INTEGER NOT NULL,
+    price_eur REAL NOT NULL CHECK(price_eur > 0),
+    log_price REAL NOT NULL,
+    display_in REAL,
+    ram_gb REAL,
+    storage_gb REAL,
+    feature_year INTEGER NOT NULL,
+    brand_prev_n INTEGER NOT NULL CHECK(brand_prev_n >= 0),
+    brand_prev_log_price REAL,
+    CHECK((brand_prev_n = 0) = (brand_prev_log_price IS NULL))
+) STRICT;
+```
+
+`training_build` ([training_build_schema.sql](../sql/training_build_schema.sql)) holds one row for the last build: `run_id`, `built_at` and `row_count`. The model card takes its `built_from_run_id` from the same run, and training refuses a table built by another run.
+
+Both tables are replaced in one transaction, so a failed build keeps the previous ones. `src/validate_training.py` then compares the table with `serving_phone`, and a STOP ends the run before the model is trained. The checks, the failure drill and the leakage audit are in the [model report](model_report.md).
