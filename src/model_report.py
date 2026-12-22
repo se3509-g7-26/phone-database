@@ -91,7 +91,8 @@ def render(card, drill):
         'price of that one model; nothing later is needed. |')
     add('| Known at that time | The announced spec sheet (screen size, RAM, storage), the brand, and the prices '
         'of the brand\'s models from earlier calendar years. Not known: the model\'s own price, the prices of '
-        'other models announced the same year (no month is stored, so the same year counts as unknown), and '
+        'other models announced the same year (the serving table keeps only the year, not the month, so the same '
+        'year counts as unknown), and '
         'anything from later snapshots. |')
     add('| Decision it serves | A catalog or comparison-site editor places a newly announced model into a price '
         'band (budget, mid-range, flagship) and decides which models to compare it with, before a price is '
@@ -164,7 +165,7 @@ def render(card, drill):
         f'one year (`gap_years`). The correct build on the same copy passes (exit {fixed_check["exit_code"]}). '
         'Through the runner (`run_pipeline.py --skip-ingest --training-drill lag` with scratch `--db` and `--log`) '
         'the run stops at `validate_training.py` with exit 1, logged in `pipeline_run`, and `train_model.py` does '
-        'not run, so the previous card stays.')
+        'not run, so the previous card stays (tested in `tests/test_training.py`).')
     add('')
 
     add('## 3. Leakage audit')
@@ -182,8 +183,9 @@ def render(card, drill):
     add('| `brand_prev_log_price` | `training_phone.brand_prev_log_price` = mean ln(`serving_phone.price_eur_sum`) of the '
         'brand\'s priced models with `announcement_year = target_year - 1` | end of the previous year, as first '
         'published | Almost: the year is right (checked by STOP), but the prices are what GSMArena lists at our '
-        'retrieval (December 2026), not what was listed then. The M6 history shows prices are revised (229 raw price '
-        'changes in 6,611 re-read pairs, most of them an October page against a December page, see `docs/design.md`). | not fitted (a mean of earlier years\' '
+        'retrieval (December 2026), not what was listed then. The M6 history shows prices are revised: of 6,611 '
+        're-read pairs, most of them an October page against a December page, 229 changed the raw price text, 44 the '
+        'cleaned EUR amount and 15 a price in `serving_phone` (see `docs/design.md`). | not fitted (a mean of earlier years\' '
         'rows) |')
     add('| brand | `serving_phone.brand` | the announcement | Yes | enters only through the brand level below |')
     add('| Brand level (baseline 1, and the model\'s zero) | mean ln(price) per brand | — | — | training rows |')
@@ -220,6 +222,8 @@ def render(card, drill):
         'mean instead. |')
     add('| `retrieved_at` | When we scraped the page, long after the announcement; it describes our pipeline, not the phone. |')
     add('| `price_eur_sum`, `price_n`, `ram_price_n` | The target, or flags derived from it. |')
+    add('| `brand_prev_n` | The number of models behind `brand_prev_log_price`. It stays in `training_phone` for the '
+        'checks and is not passed to the model. |')
     add('| `name` | An identifier; words like "Pro" or "Ultra" carry information, but the serving layer has no cleaned '
         'tier field, and a text feature would need its own audit. Left for later (section 11). |')
     add('')

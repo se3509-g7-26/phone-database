@@ -11,7 +11,7 @@ Every number below is read from the model card [`models/phone_price.json`](../mo
 | Unit | One priced catalog model (`phone_key`) of the M6 serving table `serving_phone`: Samsung, Xiaomi, Huawei or Sony, Android, announced 2010–2025. |
 | Target | ln of the model's listed EUR price on GSMArena, as cleaned in M3 (flags ok, unit_converted, unusual_low, unusual_high; `price_n = 1` in `serving_phone`). It is a catalog price seen at retrieval, not a verified launch MSRP. |
 | Prediction time and horizon | When the model is announced, before its price is listed. Horizon: the price of that one model; nothing later is needed. |
-| Known at that time | The announced spec sheet (screen size, RAM, storage), the brand, and the prices of the brand's models from earlier calendar years. Not known: the model's own price, the prices of other models announced the same year (no month is stored, so the same year counts as unknown), and anything from later snapshots. |
+| Known at that time | The announced spec sheet (screen size, RAM, storage), the brand, and the prices of the brand's models from earlier calendar years. Not known: the model's own price, the prices of other models announced the same year (the serving table keeps only the year, not the month, so the same year counts as unknown), and anything from later snapshots. |
 | Decision it serves | A catalog or comparison-site editor places a newly announced model into a price band (budget, mid-range, flagship) and decides which models to compare it with, before a price is published. |
 | Cost of errors | Argued as symmetric in relative terms: placing a €150 phone in the €300 band is as misleading as placing a €1,000 phone in the €500 band, and the band is a ratio, not an amount. That is why the error is measured on ln(price), where over- and under-estimating by the same factor cost the same. A EUR MAE is printed next to it for reading only. |
 | Baselines to beat | Named before any model was fitted: (1) the brand's training mean of ln(price) — the level; (2) the brand's mean ln(price) over models announced the previous calendar year — persistence. |
@@ -58,7 +58,7 @@ PASS  training build recorded once with its run  builds=1 recorded_run=drill-lag
 exit code 1
 ```
 
-The LAG build itself succeeds (exit 0); the check stops it with exit 1: `STOP  features from the claimed time (feature_year = target_year - 1)  wrong_feature_year=2 gap_years=2..4 same_or_later_year=0`. The rows it catches belong to a brand that had no priced model in the calendar year before, so the previous row is older than one year (`gap_years`). The correct build on the same copy passes (exit 0). Through the runner (`run_pipeline.py --skip-ingest --training-drill lag` with scratch `--db` and `--log`) the run stops at `validate_training.py` with exit 1, logged in `pipeline_run`, and `train_model.py` does not run, so the previous card stays.
+The LAG build itself succeeds (exit 0); the check stops it with exit 1: `STOP  features from the claimed time (feature_year = target_year - 1)  wrong_feature_year=2 gap_years=2..4 same_or_later_year=0`. The rows it catches belong to a brand that had no priced model in the calendar year before, so the previous row is older than one year (`gap_years`). The correct build on the same copy passes (exit 0). Through the runner (`run_pipeline.py --skip-ingest --training-drill lag` with scratch `--db` and `--log`) the run stops at `validate_training.py` with exit 1, logged in `pipeline_run`, and `train_model.py` does not run, so the previous card stays (tested in `tests/test_training.py`).
 
 ## 3. Leakage audit
 
@@ -67,7 +67,7 @@ The LAG build itself succeeds (exit 0); the check stops it with exit 1: `STOP  f
 | `display_in` | `serving_phone.display_in` ← cleaned GSMArena `displaysize` | the announcement (spec sheet) | Yes | not fitted |
 | `ram_gb` (as log2) | `serving_phone.ram_gb` ← cleaned `internalmemory`, single storage/RAM pair | the announcement | Almost: we use the latest snapshot; GSMArena can add memory variants after launch, which turns a single pair into several and the value into NULL. The value is a launch spec, but whether it is present depends on later edits. | not fitted |
 | `storage_gb` (as log2) | `serving_phone.storage_gb`, same cell as RAM | the announcement | Almost, as RAM | not fitted |
-| `brand_prev_log_price` | `training_phone.brand_prev_log_price` = mean ln(`serving_phone.price_eur_sum`) of the brand's priced models with `announcement_year = target_year - 1` | end of the previous year, as first published | Almost: the year is right (checked by STOP), but the prices are what GSMArena lists at our retrieval (December 2026), not what was listed then. The M6 history shows prices are revised (229 raw price changes in 6,611 re-read pairs, most of them an October page against a December page, see `docs/design.md`). | not fitted (a mean of earlier years' rows) |
+| `brand_prev_log_price` | `training_phone.brand_prev_log_price` = mean ln(`serving_phone.price_eur_sum`) of the brand's priced models with `announcement_year = target_year - 1` | end of the previous year, as first published | Almost: the year is right (checked by STOP), but the prices are what GSMArena lists at our retrieval (December 2026), not what was listed then. The M6 history shows prices are revised: of 6,611 re-read pairs, most of them an October page against a December page, 229 changed the raw price text, 44 the cleaned EUR amount and 15 a price in `serving_phone` (see `docs/design.md`). | not fitted (a mean of earlier years' rows) |
 | brand | `serving_phone.brand` | the announcement | Yes | enters only through the brand level below |
 | Brand level (baseline 1, and the model's zero) | mean ln(price) per brand | — | — | training rows |
 | Brand-history offset (`brand_prev_log_price` minus the brand level) | the two above | — | — | training rows |
@@ -90,6 +90,7 @@ Features removed, and why:
 | `announcement_year` as a number | Every test year lies outside the training range, so a linear trend would extrapolate and the guard would fire on every test row. The trend enters through the brand's previous-year mean instead. |
 | `retrieved_at` | When we scraped the page, long after the announcement; it describes our pipeline, not the phone. |
 | `price_eur_sum`, `price_n`, `ram_price_n` | The target, or flags derived from it. |
+| `brand_prev_n` | The number of models behind `brand_prev_log_price`. It stays in `training_phone` for the checks and is not passed to the model. |
 | `name` | An identifier; words like "Pro" or "Ultra" carry information, but the serving layer has no cleaned tier field, and a text feature would need its own audit. Left for later (section 11). |
 
 ## 4. Baselines and evaluation design
