@@ -13,6 +13,20 @@ import ingest
 
 
 class IngestionRegressionTests(unittest.TestCase):
+    def test_wikidata_read_timeout_and_backoff(self):
+        c = ingest.Collector('test', 0, 20, 2)
+        self.addCleanup(c.session.close)
+        good = Mock(status_code=200, ok=True, content=b'{}', url=ingest.WDQS,
+                    headers={'Content-Type': 'application/sparql-results+json'})
+        replies = [ingest.requests.ReadTimeout(), Mock(status_code=503, headers={}), good]
+        with patch.object(c.session, 'get', side_effect=replies) as get, \
+                patch.object(c, 'save') as save, patch('ingest.time.sleep') as sleep, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(c.fetch('wikidata', ingest.WDQS, kind='json'), good.content)
+        self.assertEqual([call.kwargs['timeout'] for call in get.call_args_list], [(20, 60)] * 3)
+        self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (10,)])
+        save.assert_called_once_with('wikidata', good.url, good.content, 'json')
+
     def test_http_200_slowdown_retries_before_saving(self):
         c = ingest.Collector('test', 0, 20, 1)
         blocked = Mock(status_code=200, ok=True, content=b'B:H208 - please slow down! Try again in a minute.',

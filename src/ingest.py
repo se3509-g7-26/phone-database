@@ -121,6 +121,9 @@ class Collector:
                 self.reused += 1
                 print(f"[gsmarena] Reusing {request_url}", flush=True)
                 return body
+        # SPARQL queries can take much longer than ordinary page fetches.
+        timeout = (self.timeout, max(60, self.timeout)) if source == "wikidata" else self.timeout
+        retry_base = 5 if source == "wikidata" else 1
         for attempt in range(self.retries + 1):
             remaining = self.delay - (time.monotonic() - self.last_request)
             if remaining > 0:
@@ -132,13 +135,13 @@ class Collector:
                 response = literal_get(
                     url, self.session.headers["User-Agent"], self.timeout
                 ) if literal else self.session.get(
-                    url, params=params, timeout=self.timeout,
+                    url, params=params, timeout=timeout,
                     headers={"Accept": "application/sparql-results+json"}
                     if source == "wikidata" else None)
             except (requests.Timeout, requests.ConnectionError) as exc:
                 if attempt == self.retries:
                     raise IngestError(f"{source}: network failure: {url}: {exc}") from exc
-                pause = min(60, 2 ** attempt)
+                pause = min(60, retry_base * 2 ** attempt)
                 print(f"[{source}] {type(exc).__name__}; retrying in {pause}s", flush=True)
                 time.sleep(pause)
                 continue
@@ -148,7 +151,7 @@ class Collector:
                 if attempt == self.retries:
                     raise IngestError(f"{source}: HTTP {response.status_code} after {attempt + 1} attempts: {response.url}")
                 retry_after = response.headers.get("Retry-After", "")
-                pause = int(retry_after) if retry_after.isdigit() else 2 ** attempt
+                pause = int(retry_after) if retry_after.isdigit() else retry_base * 2 ** attempt
                 pause = min(120, pause)
                 print(f"[{source}] HTTP {response.status_code}; retrying in {pause}s", flush=True)
                 time.sleep(pause)
