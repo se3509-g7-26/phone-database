@@ -12,6 +12,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from build_training import rebuild
+from checks import STAMP, fixture, write_landed
+from db import connect
+from run_pipeline import STEPS, VALIDATE_TRAINING
+from test_sql_parameters import SAMSUNG
 from train_model import NotEnoughRows, train
 from validate_training import validate_training
 
@@ -80,6 +84,25 @@ class TrainingTests(unittest.TestCase):
         rebuild(self.db, run_id='run-1')
         self.assertEqual(['training build recorded once with its run'], self.stops('run-2'))
 
+    def test_tampered_rows_stop(self):
+        targets = 'training targets are priced serving units'
+        for case, statement, expected in (
+            ('changed price', 'UPDATE training_phone SET price_eur = price_eur + 1 WHERE phone_key = 1',
+             [targets]),
+            # The recorded row count no longer matches the table either.
+            ('missing row', 'DELETE FROM training_phone WHERE phone_key = 1',
+             [targets, 'training build recorded once with its run']),
+            ('wrong brand mean', 'UPDATE training_phone SET brand_prev_log_price = brand_prev_log_price + 0.01 '
+             'WHERE phone_key = (SELECT MIN(phone_key) FROM training_phone WHERE brand_prev_n > 0)',
+             ['brand history equals the serving rows of the claimed year']),
+        ):
+            with self.subTest(case):
+                rebuild(self.db, run_id='run-1')
+                self.assertEqual([], self.stops())
+                with closing(sqlite3.connect(self.db)) as con, con:
+                    self.assertEqual(1, con.execute(statement).rowcount)
+                self.assertEqual(expected, self.stops())
+
     def test_failed_build_keeps_previous_table(self):
         rebuild(self.db, run_id='run-1')
         with self.assertRaises(ValueError):
@@ -145,6 +168,44 @@ class TrainingTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(2, result.returncode)
         self.assertIn('--drill requires a scratch database', result.stderr)
+
+
+class RunnerDrillTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        fixture(self.root / 'raw', phone_id='123')
+        # Enough priced models to train; none in 2023, so LAG reaches back two years for 2024.
+        years = [year for year in (*range(2015, 2023), 2024, 2025) for _ in range(7)]
+        for index, year in enumerate(years):
+            body = (SAMSUNG.replace(' Bound', f' Test {index}').replace('2020, March 15', f'{year}, March 15')
+                    .replace('About 300 EUR', f'About {200 + 10 * (index % 7)} EUR'))
+            write_landed(self.root / 'raw', 'gsmarena', f'cohort-{index}.html', body,
+                         f'https://m.gsmarena.com/samsung_test-{124 + index}.php', '2026-10-19T12:00:00Z')
+
+    def pipeline(self, *flags):
+        return subprocess.run(
+            [sys.executable, 'src/run_pipeline.py', '--skip-ingest', '--run-time', STAMP,
+             '--raw', str(self.root / 'raw'), '--db', str(self.root / 'phones.db'),
+             '--log', str(self.root / 'pipeline_log.db'), *flags],
+            cwd=ROOT, capture_output=True, text=True, encoding='utf-8', timeout=300)
+
+    def test_lag_drill_stops_the_run_and_keeps_the_previous_card(self):
+        good = self.pipeline()
+        self.assertEqual(0, good.returncode, good.stdout)
+        files = [self.root / 'models' / name for name in ('phone_price.json', 'phone_price.joblib')]
+        before = [path.read_bytes() for path in files]
+
+        drill = self.pipeline('--training-drill', 'lag')
+        self.assertEqual(1, drill.returncode, drill.stdout)
+        self.assertIn('STOP  features from the claimed time', drill.stdout)
+        with closing(connect(self.root / 'pipeline_log.db', read_only=True)) as con:
+            logged = [tuple(row) for row in con.execute('SELECT step, exit_code FROM pipeline_run ORDER BY rowid')]
+        steps = STEPS[1:]  # --skip-ingest
+        stopped = steps[:steps.index(VALIDATE_TRAINING)]
+        self.assertEqual([*((step, 0) for step in (*steps, *stopped)), (VALIDATE_TRAINING, 1)], logged)
+        self.assertEqual(before, [path.read_bytes() for path in files])
 
 
 if __name__ == '__main__':
